@@ -21,6 +21,11 @@ body {
   overflow: hidden;
 }
 
+.app-container h1,
+.app-container h2 {
+  color: #ffffff;
+}
+
 /* Arka plan ışık ve ızgara efektleri */
 .bg-grid {
   position: absolute;
