@@ -2,7 +2,6 @@ import React, { useState, useMemo, useEffect } from "react";
 import "./App.css";
 import { useMonadFocus } from "./useMonadFocus";
 import { supabase } from "./supabase";
-import { ethers } from "ethers";
 
 const CATEGORIES = [
   { id: "All", label: "All" },
@@ -236,6 +235,10 @@ export function App() {
     account,
     stats: chainStats,
     loading: chainLoading,
+    connecting: walletConnecting,
+    realBalance,
+    balanceStatus,
+    balanceError,
     connectWallet,
     saveSession,
     joinRoom,
@@ -328,7 +331,6 @@ export function App() {
   const [sortBy, setSortBy] = useState<"ending" | "pool" | "newest">("ending");
 
   const [balanceMon, setBalanceMon] = useState(0);
-  const [realBalance, setRealBalance] = useState<string>("...");
   const [transactions, setTransactions] = useState<TxItem[]>(INITIAL_TXS);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletTab, setWalletTab] = useState<"deposit" | "withdraw">("deposit");
@@ -338,9 +340,17 @@ export function App() {
   // Auth & Username states
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [authStep, setAuthStep] = useState<"wallet" | "username">("wallet");
-  const [demoAddress, setDemoAddress] = useState<string | null>(null);
-  const [username, setUsername] = useState<string | null>(null);
-  const [usernameInput, setUsernameInput] = useState("");
+  const [demoAddress, setDemoAddress] = useState<string | null>(() =>
+    localStorage.getItem("sf_demo_address"),
+  );
+  const [profile, setProfile] = useState<{
+    walletAddress: string;
+    username: string;
+  } | null>(null);
+  const [usernameDraft, setUsernameDraft] = useState<{
+    walletAddress: string | null;
+    value: string;
+  }>({ walletAddress: null, value: "" });
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [activeRoomId, setActiveRoomId] = useState<number | null>(null);
@@ -367,66 +377,34 @@ export function App() {
   );
 
   const activeAddress = account || demoAddress;
+  const normalizedActiveAddress = activeAddress?.toLowerCase() ?? null;
+  const username =
+    profile?.walletAddress === normalizedActiveAddress ? profile.username : null;
+  const usernameInput =
+    usernameDraft.walletAddress === normalizedActiveAddress
+      ? usernameDraft.value
+      : "";
+  const setUsernameInput = (value: string) => {
+    setUsernameDraft({ walletAddress: normalizedActiveAddress, value });
+  };
   const displayAddress = activeAddress
     ? formatShortAddress(activeAddress)
     : "0x7A3f...0A4d";
 
-  useEffect(() => {
-    if (!account) {
-      setRealBalance("0");
-      return;
-    }
-
-    let cancelled = false;
-
-    const provider = new ethers.JsonRpcProvider(
-      "https://testnet-rpc.monad.xyz",
-      10143,
-    );
-
-    const fetchBalance = async () => {
-      try {
-        const balance = await provider.getBalance(account);
-        const mon = ethers.formatEther(balance);
-
-        if (!cancelled) {
-          setRealBalance(Number(mon).toFixed(4));
-        }
-      } catch (error) {
-        console.error("Monad bakiye hatası:", error);
-
-        if (!cancelled) {
-          setRealBalance("Hata");
-        }
-      }
-    };
-
-    setRealBalance("...");
-    void fetchBalance();
-
-    const interval = setInterval(fetchBalance, 10000);
-
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-      provider.destroy();
-    };
-  }, [account]);
+  const realBalanceLabel = !account
+    ? "— MON"
+    : balanceStatus === "loading"
+      ? "... MON"
+      : balanceStatus === "error"
+        ? "Bakiye alınamadı"
+        : `${realBalance ?? "—"} MON`;
 
   // Sayfa yenilendiğinde kayıtlı takma adı ve demo cüzdanı geri yükle
   // Cüzdan bağlandığında Supabase'den takma adı getir
   useEffect(() => {
-    const savedDemo = localStorage.getItem("sf_demo_address");
-    const targetAddress = account || savedDemo;
+    const targetAddress = account || demoAddress;
 
-    if (savedDemo && !account) {
-      setDemoAddress(savedDemo);
-    }
-
-    if (!targetAddress) {
-      setUsername(null);
-      return;
-    }
+    if (!targetAddress) return;
 
     let cancelled = false;
 
@@ -441,14 +419,17 @@ export function App() {
 
       if (error) {
         console.error("Profil alınamadı:", error);
-        setUsername(null);
+        setProfile(null);
         return;
       }
 
       if (data?.username) {
-        setUsername(data.username);
+        setProfile({
+          walletAddress: targetAddress.toLowerCase(),
+          username: data.username,
+        });
       } else {
-        setUsername(null);
+        setProfile(null);
 
         if (isAuthOpen && account && authStep === "wallet") {
           setAuthStep("username");
@@ -545,10 +526,15 @@ export function App() {
   const handleMetaMaskConnect = async () => {
     setAuthError(null);
     try {
-      await connectWallet();
+      const selectedAccount = await connectWallet();
+      if (selectedAccount) setAuthStep("username");
     } catch (error) {
       console.error("MetaMask hatası:", error);
-      setAuthError("MetaMask bağlantısı başarısız oldu.");
+      setAuthError(
+        error instanceof Error
+          ? error.message
+          : "MetaMask bağlantısı başarısız oldu.",
+      );
     }
   };
 
@@ -612,7 +598,10 @@ export function App() {
         throw error;
       }
 
-      setUsername(cleaned);
+      setProfile({
+        walletAddress: activeAddress.toLowerCase(),
+        username: cleaned,
+      });
       setIsAuthOpen(false);
     } catch (error) {
       console.error("Profil kayıt hatası:", error);
@@ -916,7 +905,9 @@ export function App() {
           <div className="balance-pill">
             <span className="wallet-icon">▣</span>
             <div className="balance-info">
-              <span className="mon-amount">{realBalance} MON</span>
+              <span className="mon-amount" title={balanceError ?? undefined}>
+                {realBalanceLabel}
+              </span>
               <span className="usd-amount">Monad Testnet</span>
             </div>
           </div>
@@ -995,10 +986,12 @@ export function App() {
               setIsWalletOpen(true);
             }}
           >
-            <span>▣ Balance</span>
-            <span className="drawer-balance-val">
-              {formatMon(balanceMon)} MON · $
-              {(balanceMon * MON_TO_USD).toFixed(2)} ⊕
+            <span>▣ Wallet balance</span>
+            <span
+              className="drawer-balance-val"
+              title={balanceError ?? undefined}
+            >
+              {realBalanceLabel}
             </span>
           </button>
 
@@ -1653,8 +1646,8 @@ export function App() {
 
             <div className="wallet-balance-card">
               <div className="wallet-balance-top">
-                <span className="field-label">CURRENT BALANCE</span>
-                <span className="monad-pill">● MONAD</span>
+                <span className="field-label">APP CREDITS</span>
+                <span className="monad-pill">● IN-APP</span>
               </div>
               <div className="wallet-balance-mon">
                 {formatMon(balanceMon)} <span>MON</span>
@@ -1663,8 +1656,10 @@ export function App() {
                 ≈ ${(balanceMon * MON_TO_USD).toFixed(2)}
               </div>
               <div className="rate-bar">
-                <span>Rate</span>
-                <strong>1 MON ≈ ${MON_TO_USD.toFixed(2)}</strong>
+                <span>Monad Testnet wallet</span>
+                <strong title={balanceError ?? undefined}>
+                  {realBalanceLabel}
+                </strong>
               </div>
             </div>
 
@@ -2005,8 +2000,11 @@ export function App() {
                   type="button"
                   className="btn-primary auth-primary-btn"
                   onClick={handleMetaMaskConnect}
+                  disabled={walletConnecting}
                 >
-                  ⛨ MetaMask ile bağlan
+                  {walletConnecting
+                    ? "MetaMask bekleniyor..."
+                    : "⛨ MetaMask ile bağlan"}
                 </button>
 
                 <div className="auth-divider">
