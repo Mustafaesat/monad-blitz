@@ -179,6 +179,24 @@ function formatShortAddress(addr: string) {
   return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
 }
 
+function formatMon(value: number) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(3);
+}
+
+function getInitialsFromName(name: string) {
+  const clean = name.replace(/[^a-zA-Z0-9_]/g, "").trim();
+  if (!clean) return "?";
+  const parts = clean.split("_").filter(Boolean);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+  return clean.slice(0, 2).toUpperCase();
+}
+
+function isValidUsername(name: string) {
+  return /^[a-zA-Z0-9_]{3,16}$/.test(name);
+}
+
 function getRequiredChecksForDuration(totalSeconds: number) {
   const hours = totalSeconds / 3600;
   if (hours >= 2.5) return 4;
@@ -243,7 +261,7 @@ export function App() {
 
       if (data) {
         setRooms((previousRooms) =>
-          data.map((room): Room => {
+          data.map((room: any): Room => {
             const previous = previousRooms.find((r) => r.id === room.id);
 
             const secondsLeft = previous?.secondsLeft ?? room.total_seconds;
@@ -288,7 +306,7 @@ export function App() {
         },
         () => void fetchRooms(),
       )
-      .subscribe((status) => {
+      .subscribe((status: string) => {
         if (status === "SUBSCRIBED") {
           void fetchRooms();
         }
@@ -299,6 +317,7 @@ export function App() {
       void supabase.removeChannel(channel);
     };
   }, []);
+
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [sortBy, setSortBy] = useState<"ending" | "pool" | "newest">("ending");
@@ -309,6 +328,14 @@ export function App() {
   const [walletTab, setWalletTab] = useState<"deposit" | "withdraw">("deposit");
   const [walletAmount, setWalletAmount] = useState<number>(100);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  // Auth & Username states
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [authStep, setAuthStep] = useState<"wallet" | "username">("wallet");
+  const [demoAddress, setDemoAddress] = useState<string | null>(null);
+  const [username, setUsername] = useState<string | null>(null);
+  const [usernameInput, setUsernameInput] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [activeRoomId, setActiveRoomId] = useState<number | null>(null);
   const [participants, setParticipants] =
@@ -333,9 +360,80 @@ export function App() {
     "checkin",
   );
 
-  const displayAddress = account
-    ? formatShortAddress(account)
+  const activeAddress = account || demoAddress;
+  const displayAddress = activeAddress
+    ? formatShortAddress(activeAddress)
     : "0x7A3f...0A4d";
+
+  // MetaMask gerçek bakiyesini çekme
+  const fetchWalletBalance = async (address: string) => {
+    const ethereum = (window as any).ethereum;
+    if (!ethereum) return;
+
+    try {
+      const hexBalance: string = await ethereum.request({
+        method: "eth_getBalance",
+        params: [address, "latest"],
+      });
+
+      const wei = BigInt(hexBalance);
+      const mon = Number(wei) / 1e18;
+      setBalanceMon(Number(mon.toFixed(4)));
+    } catch (err) {
+      console.error("MetaMask bakiyesi alınamadı:", err);
+    }
+  };
+
+  useEffect(() => {
+    if (!account) return;
+
+    void fetchWalletBalance(account);
+
+    const ethereum = (window as any).ethereum;
+    if (!ethereum?.on) return;
+
+    const handleAccountsOrChainChanged = () => {
+      void fetchWalletBalance(account);
+    };
+
+    ethereum.on("accountsChanged", handleAccountsOrChainChanged);
+    ethereum.on("chainChanged", handleAccountsOrChainChanged);
+
+    return () => {
+      ethereum.removeListener?.("accountsChanged", handleAccountsOrChainChanged);
+      ethereum.removeListener?.("chainChanged", handleAccountsOrChainChanged);
+    };
+  }, [account]);
+
+  // Sayfa yenilendiğinde kayıtlı takma adı ve demo cüzdanı geri yükle
+  useEffect(() => {
+    const savedDemo = localStorage.getItem("sf_demo_address");
+    const savedAddress = account || savedDemo;
+    if (savedDemo && !account) setDemoAddress(savedDemo);
+
+    if (savedAddress) {
+      const savedName = localStorage.getItem(
+        `sf_username_${savedAddress.toLowerCase()}`,
+      );
+      if (savedName) setUsername(savedName);
+    }
+  }, [account]);
+
+  // MetaMask bağlandığında takma adı yoksa otomatik 2. adıma geç
+  useEffect(() => {
+    if (!isAuthOpen) return;
+    if (account && authStep === "wallet") {
+      const savedName = localStorage.getItem(
+        `sf_username_${account.toLowerCase()}`,
+      );
+      if (savedName) {
+        setUsername(savedName);
+        setIsAuthOpen(false);
+      } else {
+        setAuthStep("username");
+      }
+    }
+  }, [account, isAuthOpen, authStep]);
 
   const activeRoom = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) ?? null,
@@ -404,6 +502,54 @@ export function App() {
   const scrollToRooms = () => {
     const el = document.getElementById("live-rooms");
     if (el) el.scrollIntoView({ behavior: "smooth" });
+  };
+
+  const openAuthModal = () => {
+    setAuthError(null);
+    if (activeAddress && !username) {
+      setAuthStep("username");
+    } else {
+      setAuthStep("wallet");
+    }
+    setIsAuthOpen(true);
+  };
+
+  const handleMetaMaskConnect = async () => {
+    setAuthError(null);
+    try {
+      await connectWallet();
+    } catch {
+      setAuthError("MetaMask bağlantısı başarısız oldu.");
+    }
+  };
+
+  const handleDemoWallet = () => {
+    const randomHex = Array.from({ length: 4 }, () =>
+      Math.floor(Math.random() * 16).toString(16),
+    ).join("");
+    const mockAddr = `0x0bb4${randomHex}0000000000000000000000004b88`;
+    setDemoAddress(mockAddr);
+    localStorage.setItem("sf_demo_address", mockAddr);
+    setAuthError(null);
+    setAuthStep("username");
+  };
+
+  const handleSaveUsername = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = usernameInput.trim();
+    if (!isValidUsername(cleaned)) {
+      setAuthError("3-16 karakter arası harf, sayı veya alt çizgi kullanın.");
+      return;
+    }
+    if (activeAddress) {
+      localStorage.setItem(
+        `sf_username_${activeAddress.toLowerCase()}`,
+        cleaned,
+      );
+    }
+    setUsername(cleaned);
+    setAuthError(null);
+    setIsAuthOpen(false);
   };
 
   const filteredRooms = useMemo(() => {
@@ -498,8 +644,8 @@ export function App() {
     setParticipants([
       {
         id: "you",
-        name: `You (${account ? account.slice(0, 6) : "0x7A3f"})`,
-        initials: "YO",
+        name: username ? `@${username}` : `You (${displayAddress})`,
+        initials: username ? getInitialsFromName(username) : "YO",
         streak: 3,
         status: "Active",
         color: "#a3e635",
@@ -551,7 +697,7 @@ export function App() {
           : durationMin === 60
             ? "1 hour"
             : "3 hours",
-      hostAddress: displayAddress,
+      hostAddress: username ? `@${username}` : displayAddress,
       spotsLeft: "NEW",
       title,
       description:
@@ -598,7 +744,7 @@ export function App() {
         badge: newRoom.badge,
         verification_label: newRoom.verificationLabel,
         duration_text: newRoom.durationText,
-        host_address: account || newRoom.hostAddress,
+        host_address: username ? `@${username}` : account || newRoom.hostAddress,
         description: newRoom.description,
         total_seconds: newRoom.totalSeconds,
         entry_mon: newRoom.entryMon,
@@ -700,7 +846,7 @@ export function App() {
           <div className="balance-pill">
             <span className="wallet-icon">▣</span>
             <div className="balance-info">
-              <span className="mon-amount">{balanceMon} MON</span>
+              <span className="mon-amount">{formatMon(balanceMon)} MON</span>
               <span className="usd-amount">
                 ${(balanceMon * MON_TO_USD).toFixed(2)}
               </span>
@@ -736,12 +882,23 @@ export function App() {
           </button>
           <button
             type="button"
-            className="wallet-address desktop-only"
-            onClick={connectWallet}
-            title={account ? "Wallet connected" : "Connect MetaMask"}
+            className="wallet-address"
+            onClick={openAuthModal}
+            title={username ? `@${username} · ${displayAddress}` : "Giriş yap"}
           >
-            <span className="status-dot" />
-            {displayAddress}
+            {username ? (
+              <>
+                <span className="nav-user-avatar">
+                  {getInitialsFromName(username)}
+                </span>
+                <span>@{username}</span>
+              </>
+            ) : (
+              <>
+                <span className="nav-shield-icon">⛨</span>
+                <span>Giriş yap</span>
+              </>
+            )}
           </button>
         </div>
       </header>
@@ -772,7 +929,7 @@ export function App() {
           >
             <span>▣ Balance</span>
             <span className="drawer-balance-val">
-              {balanceMon} MON · ${(balanceMon * MON_TO_USD).toFixed(2)} ⊕
+              {formatMon(balanceMon)} MON · ${(balanceMon * MON_TO_USD).toFixed(2)} ⊕
             </span>
           </button>
 
@@ -792,10 +949,16 @@ export function App() {
             className="drawer-wallet-pill"
             onClick={() => {
               setIsMobileMenuOpen(false);
-              connectWallet();
+              openAuthModal();
             }}
           >
-            <span className="status-dot" /> {displayAddress}
+            {username ? (
+              <>
+                <span className="status-dot" /> @{username} ({displayAddress})
+              </>
+            ) : (
+              <>⛨ Giriş yap</>
+            )}
           </button>
         </div>
       )}
@@ -832,10 +995,10 @@ export function App() {
               <button
                 type="button"
                 className="wallet-address"
-                onClick={connectWallet}
+                onClick={openAuthModal}
               >
                 <span className="status-dot" />
-                {displayAddress}
+                {username ? `@${username}` : displayAddress}
               </button>
             </div>
           </div>
@@ -1349,7 +1512,7 @@ export function App() {
         </div>
       </footer>
 
-      {/* Global Check-in Alert (visible on every page while active) */}
+      {/* Global Check-in Alert */}
       {isCheckinPromptOpen && !userForfeited && activeRoom && (
         <div className="global-checkin-overlay">
           <div className="global-checkin-card">
@@ -1394,6 +1557,7 @@ export function App() {
         </div>
       )}
 
+      {/* Wallet Modal */}
       {isWalletOpen && (
         <div className="modal-backdrop" onClick={() => setIsWalletOpen(false)}>
           <div
@@ -1424,7 +1588,7 @@ export function App() {
                 <span className="monad-pill">● MONAD</span>
               </div>
               <div className="wallet-balance-mon">
-                {balanceMon} <span>MON</span>
+                {formatMon(balanceMon)} <span>MON</span>
               </div>
               <div className="wallet-balance-usd">
                 ≈ ${(balanceMon * MON_TO_USD).toFixed(2)}
@@ -1494,7 +1658,7 @@ export function App() {
               </div>
               <div className="summary-row total">
                 <span>Credits after {walletTab}</span>
-                <strong>{creditsAfterDeposit} MON</strong>
+                <strong>{formatMon(creditsAfterDeposit)} MON</strong>
               </div>
             </div>
 
@@ -1560,6 +1724,7 @@ export function App() {
         </div>
       )}
 
+      {/* Create Room Modal */}
       {isCreateOpen && (
         <div className="modal-backdrop" onClick={() => setIsCreateOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
@@ -1711,6 +1876,146 @@ export function App() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Auth Modal (2-Step Wallet + Username) */}
+      {isAuthOpen && (
+        <div className="modal-backdrop" onClick={() => setIsAuthOpen(false)}>
+          <div
+            className="modal-card auth-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header auth-header">
+              <div className="modal-title-row">
+                <div className="modal-icon auth-icon">⛨</div>
+                <div>
+                  <h2>
+                    {authStep === "wallet"
+                      ? "StakeFocus'a giriş yap"
+                      : "Takma adını seç"}
+                  </h2>
+                  <p>
+                    {authStep === "wallet"
+                      ? "MetaMask cüzdanını bağla, takma adını seç ve odalara katıl."
+                      : "Cüzdanın bağlandı. Odalarda görünecek adını belirle."}
+                  </p>
+                </div>
+              </div>
+              <button
+                className="modal-close"
+                onClick={() => setIsAuthOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+
+            {authStep === "wallet" ? (
+              <div className="auth-body">
+                <div className="auth-steps">
+                  <span className="auth-step-pill active">▣ 1 · CÜZDAN</span>
+                  <span className="auth-step-arrow">›</span>
+                  <span className="auth-step-pill">2 · TAKMA AD</span>
+                </div>
+
+                <div className="auth-info-box">
+                  <div className="auth-wallet-icon">▣</div>
+                  <div>
+                    <strong>MetaMask ile giriş</strong>
+                    <p>
+                      Cüzdan adresin imzalanmaz, sadece kimlik olarak kullanılır.
+                      Parolanı hiçbir zaman paylaşmayacağız.
+                    </p>
+                  </div>
+                </div>
+
+                {authError && <div className="auth-error">{authError}</div>}
+
+                <button
+                  type="button"
+                  className="btn-primary auth-primary-btn"
+                  onClick={handleMetaMaskConnect}
+                >
+                  ⛨ MetaMask ile bağlan
+                </button>
+
+                <div className="auth-divider">
+                  <span>VEYA</span>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn-secondary auth-demo-btn"
+                  onClick={handleDemoWallet}
+                >
+                  △ Demo cüzdanla devam et
+                </button>
+
+                <p className="auth-footnote">
+                  Giriş yaparak odalarda görünecek takma adını sen seçersin.
+                  Oturum bu tarayıcıda saklanır.
+                </p>
+              </div>
+            ) : (
+              <form className="auth-body" onSubmit={handleSaveUsername}>
+                <div className="auth-wallet-row">
+                  <span className="auth-addr-pill">
+                    <span className="status-dot" /> {displayAddress}
+                  </span>
+                  <button
+                    type="button"
+                    className="auth-change-btn"
+                    onClick={() => {
+                      setAuthError(null);
+                      setAuthStep("wallet");
+                    }}
+                  >
+                    ← Cüzdanı değiştir
+                  </button>
+                </div>
+
+                <div className="auth-avatar-preview-box">
+                  <div className="auth-avatar-circle">
+                    {usernameInput.trim()
+                      ? getInitialsFromName(usernameInput)
+                      : "?"}
+                  </div>
+                  <span>Avatarın takma adından oluşur</span>
+                </div>
+
+                <label className="field-label">TAKMA AD</label>
+                <div className="auth-username-wrap">
+                  <span className="auth-at">@</span>
+                  <input
+                    type="text"
+                    maxLength={16}
+                    placeholder="focus_krali"
+                    value={usernameInput}
+                    onChange={(e) => {
+                      setUsernameInput(e.target.value);
+                      setAuthError(null);
+                    }}
+                  />
+                  <span className="auth-char-count">
+                    {usernameInput.length}/16
+                  </span>
+                </div>
+                <p className="auth-hint">
+                  3-16 karakter · harf, sayı ve alt çizgi kullanabilirsin.
+                </p>
+
+                {authError && <div className="auth-error">{authError}</div>}
+
+                <button
+                  type="submit"
+                  className="btn-primary auth-primary-btn"
+                  disabled={!isValidUsername(usernameInput.trim())}
+                >
+                  ↪ Giriş yap
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}
