@@ -23,6 +23,28 @@ export function useMonadFocus() {
   });
   const [loading, setLoading] = useState(false);
 
+  // Oda adını kontratın beklediği bytes32 roomKey formatına çevirir
+  const getRoomKey = (roomId: string) => ethers.id(roomId);
+
+  // Yazma (transaction) işlemleri için ortak kontrat ve signer hazırlayıcı
+  const getWriteContract = async () => {
+    if (!window.ethereum) {
+      alert("Lütfen MetaMask eklentisini kurun!");
+      throw new Error("MetaMask yüklü değil");
+    }
+
+    const provider = new ethers.BrowserProvider(window.ethereum);
+    const signer = await provider.getSigner();
+    const targetAddress = account ?? (await signer.getAddress());
+
+    if (!account) {
+      setAccount(targetAddress);
+    }
+
+    const contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+    return { contract, targetAddress };
+  };
+
   const loadStats = async (userAddress: string) => {
     if (!window.ethereum) return;
     const provider = new ethers.BrowserProvider(window.ethereum);
@@ -57,30 +79,109 @@ export function useMonadFocus() {
   };
 
   const saveSession = async (minutesFocused: number) => {
-    if (!window.ethereum) {
-      alert("Lütfen MetaMask eklentisini kurun!");
-      return;
-    }
-
     try {
       setLoading(true);
-      const provider = new ethers.BrowserProvider(window.ethereum);
-      const signer = await provider.getSigner();
-      const targetAddress = account ?? (await signer.getAddress());
+      const { contract, targetAddress } = await getWriteContract();
 
-      if (!account) {
-        setAccount(targetAddress);
-      }
-
-      const contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
       const tx = await contract.completeSession(minutesFocused);
       await tx.wait();
 
       await loadStats(targetAddress);
       alert("Tebrikler! Çalışma seansın Monad zincirine kaydedildi.");
     } catch (err) {
-      console.error("Hata:", err);
+      console.error("saveSession hatası:", err);
       alert("İşlem iptal edildi veya bir hata oluştu.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Gerçek MON stake ederek odaya katılma / oda havuzu açma
+  const joinRoom = async (
+    roomId: string,
+    stakeAmountMon: string,
+    durationSeconds: number
+  ) => {
+    try {
+      setLoading(true);
+      const { contract } = await getWriteContract();
+
+      const roomKey = getRoomKey(roomId);
+      const stakeWei = ethers.parseEther(stakeAmountMon);
+
+      const tx = await contract.joinRoom(roomKey, stakeWei, durationSeconds, {
+        value: stakeWei,
+      });
+      await tx.wait();
+
+      alert(`${stakeAmountMon} MON stake ile odaya başarıyla katıldın!`);
+      return true;
+    } catch (err) {
+      console.error("joinRoom hatası:", err);
+      alert("Odaya katılırken işlem iptal edildi veya hata oluştu.");
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Her check-in onayında zincire kanıt düşer
+  const recordCheckIn = async (roomId: string, epoch: number) => {
+    try {
+      setLoading(true);
+      const { contract } = await getWriteContract();
+
+      const roomKey = getRoomKey(roomId);
+      const tx = await contract.recordCheckIn(roomKey, epoch);
+      await tx.wait();
+
+      return true;
+    } catch (err) {
+      console.error("recordCheckIn hatası:", err);
+      alert("Check-in kaydedilemedi.");
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Erken çıkış veya check-in kaçırma durumunda stake'i havuzda bırakır
+  const forfeitRoom = async (roomId: string) => {
+    try {
+      setLoading(true);
+      const { contract } = await getWriteContract();
+
+      const roomKey = getRoomKey(roomId);
+      const tx = await contract.forfeitRoom(roomKey);
+      await tx.wait();
+
+      alert("Odadan çıkış kaydedildi. Stake havuzda bırakıldı.");
+      return true;
+    } catch (err) {
+      console.error("forfeitRoom hatası:", err);
+      alert("Odadan çıkış işlemi başarısız oldu.");
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Süre bitiminde kalan aktiflerin havuzdaki payını çekmesi
+  const claimPayout = async (roomId: string) => {
+    try {
+      setLoading(true);
+      const { contract } = await getWriteContract();
+
+      const roomKey = getRoomKey(roomId);
+      const tx = await contract.claimPayout(roomKey);
+      await tx.wait();
+
+      alert("Tebrikler! Ödülün cüzdanına gönderildi.");
+      return true;
+    } catch (err) {
+      console.error("claimPayout hatası:", err);
+      alert("Ödül çekme işlemi başarısız oldu.");
+      return false;
     } finally {
       setLoading(false);
     }
@@ -93,5 +194,9 @@ export function useMonadFocus() {
     connectWallet,
     loadStats,
     saveSession,
+    joinRoom,
+    recordCheckIn,
+    forfeitRoom,
+    claimPayout,
   };
 }

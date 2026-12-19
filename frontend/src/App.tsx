@@ -238,6 +238,10 @@ export function App() {
     loading: chainLoading,
     connectWallet,
     saveSession,
+    joinRoom,
+    recordCheckIn,
+    forfeitRoom,
+    claimPayout,
   } = useMonadFocus();
 
   const [rooms, setRooms] = useState<Room[]>([]);
