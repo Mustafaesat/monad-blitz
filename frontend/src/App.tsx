@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import "./App.css";
 import { useMonadFocus } from "./useMonadFocus";
 import { supabase } from "./supabase";
+import { ethers } from "ethers";
 
 const CATEGORIES = [
   { id: "All", label: "All" },
@@ -322,7 +323,8 @@ export function App() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [sortBy, setSortBy] = useState<"ending" | "pool" | "newest">("ending");
 
-  const [balanceMon, setBalanceMon] = useState(250);
+  const [balanceMon, setBalanceMon] = useState(0);
+  const [realBalance, setRealBalance] = useState<string>("...");
   const [transactions, setTransactions] = useState<TxItem[]>(INITIAL_TXS);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletTab, setWalletTab] = useState<"deposit" | "withdraw">("deposit");
@@ -365,75 +367,97 @@ export function App() {
     ? formatShortAddress(activeAddress)
     : "0x7A3f...0A4d";
 
-  // MetaMask gerçek bakiyesini çekme
-  const fetchWalletBalance = async (address: string) => {
-    const ethereum = (window as any).ethereum;
-    if (!ethereum) return;
-
-    try {
-      const hexBalance: string = await ethereum.request({
-        method: "eth_getBalance",
-        params: [address, "latest"],
-      });
-
-      const wei = BigInt(hexBalance);
-      const mon = Number(wei) / 1e18;
-      setBalanceMon(Number(mon.toFixed(4)));
-    } catch (err) {
-      console.error("MetaMask bakiyesi alınamadı:", err);
-    }
-  };
-
   useEffect(() => {
-    if (!account) return;
+    if (!account) {
+      setRealBalance("0");
+      return;
+    }
 
-    void fetchWalletBalance(account);
+    let cancelled = false;
 
-    const ethereum = (window as any).ethereum;
-    if (!ethereum?.on) return;
+    const provider = new ethers.JsonRpcProvider(
+      "https://testnet-rpc.monad.xyz",
+      10143,
+    );
 
-    const handleAccountsOrChainChanged = () => {
-      void fetchWalletBalance(account);
+    const fetchBalance = async () => {
+      try {
+        const balance = await provider.getBalance(account);
+        const mon = ethers.formatEther(balance);
+
+        if (!cancelled) {
+          setRealBalance(Number(mon).toFixed(4));
+        }
+      } catch (error) {
+        console.error("Monad bakiye hatası:", error);
+
+        if (!cancelled) {
+          setRealBalance("Hata");
+        }
+      }
     };
 
-    ethereum.on("accountsChanged", handleAccountsOrChainChanged);
-    ethereum.on("chainChanged", handleAccountsOrChainChanged);
+    setRealBalance("...");
+    void fetchBalance();
+
+    const interval = setInterval(fetchBalance, 10000);
 
     return () => {
-      ethereum.removeListener?.("accountsChanged", handleAccountsOrChainChanged);
-      ethereum.removeListener?.("chainChanged", handleAccountsOrChainChanged);
+      cancelled = true;
+      clearInterval(interval);
+      provider.destroy();
     };
   }, [account]);
 
   // Sayfa yenilendiğinde kayıtlı takma adı ve demo cüzdanı geri yükle
+  // Cüzdan bağlandığında Supabase'den takma adı getir
   useEffect(() => {
     const savedDemo = localStorage.getItem("sf_demo_address");
-    const savedAddress = account || savedDemo;
-    if (savedDemo && !account) setDemoAddress(savedDemo);
+    const targetAddress = account || savedDemo;
 
-    if (savedAddress) {
-      const savedName = localStorage.getItem(
-        `sf_username_${savedAddress.toLowerCase()}`,
-      );
-      if (savedName) setUsername(savedName);
+    if (savedDemo && !account) {
+      setDemoAddress(savedDemo);
     }
-  }, [account]);
 
-  // MetaMask bağlandığında takma adı yoksa otomatik 2. adıma geç
-  useEffect(() => {
-    if (!isAuthOpen) return;
-    if (account && authStep === "wallet") {
-      const savedName = localStorage.getItem(
-        `sf_username_${account.toLowerCase()}`,
-      );
-      if (savedName) {
-        setUsername(savedName);
-        setIsAuthOpen(false);
-      } else {
-        setAuthStep("username");
+    if (!targetAddress) {
+      setUsername(null);
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadProfile = async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("username")
+        .eq("wallet_address", targetAddress.toLowerCase())
+        .maybeSingle();
+
+      if (cancelled) return;
+
+      if (error) {
+        console.error("Profil alınamadı:", error);
+        setUsername(null);
+        return;
       }
-    }
-  }, [account, isAuthOpen, authStep]);
+
+      if (data?.username) {
+        setUsername(data.username);
+      } else {
+        setUsername(null);
+
+        if (isAuthOpen && account && authStep === "wallet") {
+          setAuthStep("username");
+        }
+      }
+    };
+
+    void loadProfile();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [account, demoAddress, isAuthOpen, authStep]);
 
   const activeRoom = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) ?? null,
@@ -518,7 +542,8 @@ export function App() {
     setAuthError(null);
     try {
       await connectWallet();
-    } catch {
+    } catch (error) {
+      console.error("MetaMask hatası:", error);
       setAuthError("MetaMask bağlantısı başarısız oldu.");
     }
   };
@@ -534,22 +559,61 @@ export function App() {
     setAuthStep("username");
   };
 
-  const handleSaveUsername = (e: React.FormEvent) => {
+  const handleSaveUsername = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = usernameInput.trim();
+
     if (!isValidUsername(cleaned)) {
       setAuthError("3-16 karakter arası harf, sayı veya alt çizgi kullanın.");
       return;
     }
-    if (activeAddress) {
-      localStorage.setItem(
-        `sf_username_${activeAddress.toLowerCase()}`,
-        cleaned,
-      );
+
+    if (!activeAddress) {
+      setAuthError("Önce bir cüzdan bağlamalısın.");
+      return;
     }
-    setUsername(cleaned);
+
     setAuthError(null);
-    setIsAuthOpen(false);
+
+    try {
+      const { data, error: sessionError } = await supabase.auth.getSession();
+
+      if (sessionError) throw sessionError;
+
+      if (!data.session) {
+        const { error: loginError } = await supabase.auth.signInAnonymously();
+
+        if (loginError) throw loginError;
+      }
+
+      const { error } = await supabase.from("profiles").upsert(
+        {
+          wallet_address: activeAddress.toLowerCase(),
+          username: cleaned,
+        },
+        { onConflict: "wallet_address" },
+      );
+
+      if (error) {
+        if (error.code === "23505") {
+          setAuthError("Bu takma ad zaten alınmış.");
+          return;
+        }
+
+        if (error.code === "42501") {
+          setAuthError("Bu profili kaydetme yetkiniz yok.");
+          return;
+        }
+
+        throw error;
+      }
+
+      setUsername(cleaned);
+      setIsAuthOpen(false);
+    } catch (error) {
+      console.error("Profil kayıt hatası:", error);
+      setAuthError("Takma adı kaydedilemedi.");
+    }
   };
 
   const filteredRooms = useMemo(() => {
@@ -744,7 +808,9 @@ export function App() {
         badge: newRoom.badge,
         verification_label: newRoom.verificationLabel,
         duration_text: newRoom.durationText,
-        host_address: username ? `@${username}` : account || newRoom.hostAddress,
+        host_address: username
+          ? `@${username}`
+          : account || newRoom.hostAddress,
         description: newRoom.description,
         total_seconds: newRoom.totalSeconds,
         entry_mon: newRoom.entryMon,
@@ -846,10 +912,8 @@ export function App() {
           <div className="balance-pill">
             <span className="wallet-icon">▣</span>
             <div className="balance-info">
-              <span className="mon-amount">{formatMon(balanceMon)} MON</span>
-              <span className="usd-amount">
-                ${(balanceMon * MON_TO_USD).toFixed(2)}
-              </span>
+              <span className="mon-amount">{realBalance} MON</span>
+              <span className="usd-amount">Monad Testnet</span>
             </div>
           </div>
 
@@ -929,7 +993,8 @@ export function App() {
           >
             <span>▣ Balance</span>
             <span className="drawer-balance-val">
-              {formatMon(balanceMon)} MON · ${(balanceMon * MON_TO_USD).toFixed(2)} ⊕
+              {formatMon(balanceMon)} MON · $
+              {(balanceMon * MON_TO_USD).toFixed(2)} ⊕
             </span>
           </button>
 
@@ -1924,8 +1989,8 @@ export function App() {
                   <div>
                     <strong>MetaMask ile giriş</strong>
                     <p>
-                      Cüzdan adresin imzalanmaz, sadece kimlik olarak kullanılır.
-                      Parolanı hiçbir zaman paylaşmayacağız.
+                      Cüzdan adresin imzalanmaz, sadece kimlik olarak
+                      kullanılır. Parolanı hiçbir zaman paylaşmayacağız.
                     </p>
                   </div>
                 </div>
