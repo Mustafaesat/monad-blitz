@@ -1,16 +1,17 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import './App.css';
-import { useMonadFocus } from './useMonadFocus';
+import React, { useState, useMemo, useEffect } from "react";
+import "./App.css";
+import { useMonadFocus } from "./useMonadFocus";
+import { supabase } from "./supabase";
 
 const CATEGORIES = [
-  { id: 'All', label: 'All' },
-  { id: 'Study', label: 'Study' },
-  { id: 'Coding', label: 'Coding' },
-  { id: 'Fitness', label: 'Fitness' },
-  { id: 'Art', label: 'Art' },
-  { id: 'Music', label: 'Music' },
-  { id: 'Reading', label: 'Reading' },
-  { id: 'Custom Hobby', label: 'Custom Hobby' },
+  { id: "All", label: "All" },
+  { id: "Study", label: "Study" },
+  { id: "Coding", label: "Coding" },
+  { id: "Fitness", label: "Fitness" },
+  { id: "Art", label: "Art" },
+  { id: "Music", label: "Music" },
+  { id: "Reading", label: "Reading" },
+  { id: "Custom Hobby", label: "Custom Hobby" },
 ];
 
 const MON_TO_USD = 0.04;
@@ -21,13 +22,13 @@ type Participant = {
   name: string;
   initials: string;
   streak: number;
-  status: 'Active' | 'Forfeited';
+  status: "Active" | "Forfeited";
   color: string;
 };
 
 type TxItem = {
   id: string;
-  type: 'reward' | 'stake' | 'deposit' | 'withdraw';
+  type: "reward" | "stake" | "deposit" | "withdraw";
   title: string;
   meta: string;
   amountText: string;
@@ -59,279 +60,118 @@ type Room = {
 
 const INITIAL_TXS: TxItem[] = [
   {
-    id: 't1',
-    type: 'reward',
-    title: 'Reward claimed',
-    meta: 'Deep Work Sprint · 1st place · 34m ago',
-    amountText: '+40 MON',
+    id: "t1",
+    type: "reward",
+    title: "Reward claimed",
+    meta: "Deep Work Sprint · 1st place · 34m ago",
+    amountText: "+40 MON",
     positive: true,
   },
   {
-    id: 't2',
-    type: 'stake',
-    title: 'Stake joined',
-    meta: 'Guitar Fretboard Drills · 1h · 1h ago',
-    amountText: '-5 MON',
+    id: "t2",
+    type: "stake",
+    title: "Stake joined",
+    meta: "Guitar Fretboard Drills · 1h · 1h ago",
+    amountText: "-5 MON",
     positive: false,
   },
   {
-    id: 't3',
-    type: 'deposit',
-    title: 'Deposit completed',
-    meta: 'Monad Testnet · 0x7A3f...0A4d · 5h ago',
-    amountText: '+250 MON',
+    id: "t3",
+    type: "deposit",
+    title: "Deposit completed",
+    meta: "Monad Testnet · 0x7A3f...0A4d · 5h ago",
+    amountText: "+250 MON",
     positive: true,
   },
   {
-    id: 't4',
-    type: 'stake',
-    title: 'Stake joined',
-    meta: 'Thesis Lock-In · 3h · 10h ago',
-    amountText: '-10 MON',
+    id: "t4",
+    type: "stake",
+    title: "Stake joined",
+    meta: "Thesis Lock-In · 3h · 10h ago",
+    amountText: "-10 MON",
     positive: false,
   },
   {
-    id: 't5',
-    type: 'withdraw',
-    title: 'Withdrawal sent',
-    meta: 'Settled to 0x7A3f...0A4d · 1d ago',
-    amountText: '-75 MON',
+    id: "t5",
+    type: "withdraw",
+    title: "Withdrawal sent",
+    meta: "Settled to 0x7A3f...0A4d · 1d ago",
+    amountText: "-75 MON",
     positive: false,
   },
 ];
 
 const DEFAULT_PARTICIPANTS: Participant[] = [
-  { id: 'p1', name: 'Ava Chen', initials: 'AC', streak: 14, status: 'Active', color: '#8b5cf6' },
-  { id: 'p2', name: 'Noor Haddad', initials: 'NH', streak: 9, status: 'Active', color: '#65a30d' },
-  { id: 'p3', name: 'Liam Okafor', initials: 'LO', streak: 22, status: 'Active', color: '#2563eb' },
-  { id: 'p4', name: 'Sofia Rossi', initials: 'SR', streak: 7, status: 'Active', color: '#db2777' },
-  { id: 'p5', name: 'Mara Vogel', initials: 'MV', streak: 11, status: 'Active', color: '#0d9488' },
-  { id: 'p6', name: 'Diego Alvarez', initials: 'DA', streak: 5, status: 'Active', color: '#d97706' },
-  { id: 'p7', name: 'Hana Kim', initials: 'HK', streak: 4, status: 'Forfeited', color: '#4b5563' },
-];
-
-const INITIAL_ROOMS: Room[] = [
   {
-    id: 1,
-    category: 'Fitness',
-    badge: 'FITNESS',
-    verificationLabel: 'WEARABLE SYNC',
-    durationText: '1 hour',
-    hostAddress: '0x91a...7c21',
-    spotsLeft: null,
-    title: 'Sunrise Run & Mobility',
-    description:
-      'Log your 5k, then stretch together on the shared timer. Proof of presence via wearable sync.',
-    timeLeft: '00:28:05',
-    secondsLeft: 1685,
-    totalSeconds: 3600,
-    progress: 58,
-    entryUsd: 5,
-    entryMon: 5,
-    poolUsd: 60,
-    focusersCount: 12,
-    maxFocusers: 25,
-    extraUsers: 9,
-    createdAt: 1,
+    id: "p1",
+    name: "Ava Chen",
+    initials: "AC",
+    streak: 14,
+    status: "Active",
+    color: "#8b5cf6",
   },
   {
-    id: 2,
-    category: 'Reading',
-    badge: 'READING',
-    verificationLabel: 'CHECK-IN',
-    durationText: '1 hour',
-    hostAddress: '0x44f...19a0',
-    spotsLeft: null,
-    title: 'Paperback Hour · 60 Pages',
-    description:
-      'Commit to 60 pages in one sitting. Finish and split the pool with everyone who hit the goal.',
-    timeLeft: '00:40:10',
-    secondsLeft: 2410,
-    totalSeconds: 3600,
-    progress: 34,
-    entryUsd: 8,
-    entryMon: 8,
-    poolUsd: 64,
-    focusersCount: 8,
-    maxFocusers: 16,
-    extraUsers: 5,
-    createdAt: 2,
+    id: "p2",
+    name: "Noor Haddad",
+    initials: "NH",
+    streak: 9,
+    status: "Active",
+    color: "#65a30d",
   },
   {
-    id: 3,
-    category: 'Study',
-    badge: 'STUDY',
-    verificationLabel: 'CHECK-IN',
-    durationText: '90 mins',
-    hostAddress: '0x52c...88e3',
-    spotsLeft: null,
-    title: 'Japanese Immersion · 90 Minutes',
-    description:
-      'Flashcards, shadowing and one podcast. Stay in the room for the full block to keep your stake.',
-    timeLeft: '00:49:00',
-    secondsLeft: 2940,
-    totalSeconds: 5400,
-    progress: 45,
-    entryUsd: 5,
-    entryMon: 5,
-    poolUsd: 35,
-    focusersCount: 7,
-    maxFocusers: 14,
-    extraUsers: 4,
-    createdAt: 3,
+    id: "p3",
+    name: "Liam Okafor",
+    initials: "LO",
+    streak: 22,
+    status: "Active",
+    color: "#2563eb",
   },
   {
-    id: 4,
-    category: 'Music',
-    badge: 'MUSIC',
-    verificationLabel: 'PEER VERIFIED',
-    durationText: '1.5 hours',
-    hostAddress: '0x18e...3d90',
-    spotsLeft: '3 SPOTS',
-    title: 'Guitar Fretboard Drills',
-    description:
-      'Metronome on, scales out. Practice your instrument with the camera angled at your hands.',
-    timeLeft: '01:03:10',
-    secondsLeft: 3790,
-    totalSeconds: 5400,
-    progress: 22,
-    entryUsd: 6,
-    entryMon: 6,
-    poolUsd: 42,
-    focusersCount: 7,
-    maxFocusers: 10,
-    extraUsers: 4,
-    createdAt: 4,
+    id: "p4",
+    name: "Sofia Rossi",
+    initials: "SR",
+    streak: 7,
+    status: "Active",
+    color: "#db2777",
   },
   {
-    id: 5,
-    category: 'Custom Hobby',
-    badge: 'KNITTING',
-    verificationLabel: 'PEER VERIFIED',
-    durationText: '1.5 hours',
-    hostAddress: '0x77b...51c4',
-    spotsLeft: '3 SPOTS',
-    title: 'Knitting Circle · Custom Hobby',
-    description:
-      'Bring whatever you are making. Show progress at the halfway mark and earn your share.',
-    timeLeft: '01:10:50',
-    secondsLeft: 4250,
-    totalSeconds: 5400,
-    progress: 18,
-    entryUsd: 4,
-    entryMon: 4,
-    poolUsd: 28,
-    focusersCount: 7,
-    maxFocusers: 10,
-    extraUsers: 4,
-    createdAt: 5,
+    id: "p5",
+    name: "Mara Vogel",
+    initials: "MV",
+    streak: 11,
+    status: "Active",
+    color: "#0d9488",
   },
   {
-    id: 6,
-    category: 'Art',
-    badge: 'ART',
-    verificationLabel: 'PEER VERIFIED',
-    durationText: '2 hours',
-    hostAddress: '0x63a...90f2',
-    spotsLeft: '3 SPOTS',
-    title: 'Gouache & Oil Paint Sessions',
-    description:
-      'Quiet studio hours. Set your canvas up, mute yourself, and paint alongside others.',
-    timeLeft: '01:23:00',
-    secondsLeft: 4980,
-    totalSeconds: 7200,
-    progress: 12,
-    entryUsd: 7,
-    entryMon: 7,
-    poolUsd: 49,
-    focusersCount: 7,
-    maxFocusers: 10,
-    extraUsers: 4,
-    createdAt: 6,
+    id: "p6",
+    name: "Diego Alvarez",
+    initials: "DA",
+    streak: 5,
+    status: "Active",
+    color: "#d97706",
   },
   {
-    id: 7,
-    category: 'Study',
-    badge: 'STUDY',
-    verificationLabel: 'PEER VERIFIED',
-    durationText: '3 hours',
-    hostAddress: '0x31...4be2',
-    spotsLeft: '🔥 HOT',
-    title: 'Thesis Lock-In · No Phone Zone',
-    description:
-      'Three hours of uninterrupted reading and note taking. Random check-ins keep your stake honest.',
-    timeLeft: '02:10:29',
-    secondsLeft: 7829,
-    totalSeconds: 10800,
-    progress: 33,
-    entryUsd: 10,
-    entryMon: 10,
-    poolUsd: 90,
-    focusersCount: 9,
-    maxFocusers: 15,
-    extraUsers: 6,
-    createdAt: 7,
-  },
-  {
-    id: 8,
-    category: 'Coding',
-    badge: 'CODING',
-    verificationLabel: 'CHECK-IN',
-    durationText: '1.5 hours',
-    hostAddress: '0x82d...11a7',
-    spotsLeft: '🔥 HOT',
-    title: 'Smart Contract Audit Sprint',
-    description:
-      'Deep work on Solidity reviews and test coverage. Push your PR before the timer hits zero.',
-    timeLeft: '01:15:00',
-    secondsLeft: 4500,
-    totalSeconds: 5400,
-    progress: 40,
-    entryUsd: 10,
-    entryMon: 10,
-    poolUsd: 80,
-    focusersCount: 8,
-    maxFocusers: 12,
-    extraUsers: 5,
-    createdAt: 8,
-  },
-  {
-    id: 9,
-    category: 'Coding',
-    badge: 'CODING',
-    verificationLabel: 'CHECK-IN',
-    durationText: '1 hour',
-    hostAddress: '0x19a...64e8',
-    spotsLeft: null,
-    title: 'Frontend UI Polish Session',
-    description:
-      'Fix layout bugs, ship responsive views, and stay muted in the zone until the bell rings.',
-    timeLeft: '00:55:20',
-    secondsLeft: 3320,
-    totalSeconds: 3600,
-    progress: 50,
-    entryUsd: 5,
-    entryMon: 5,
-    poolUsd: 45,
-    focusersCount: 9,
-    maxFocusers: 15,
-    extraUsers: 6,
-    createdAt: 9,
+    id: "p7",
+    name: "Hana Kim",
+    initials: "HK",
+    streak: 4,
+    status: "Forfeited",
+    color: "#4b5563",
   },
 ];
 
 function formatSeconds(total: number) {
   const safe = Math.max(0, total);
-  const h = String(Math.floor(safe / 3600)).padStart(2, '0');
-  const m = String(Math.floor((safe % 3600) / 60)).padStart(2, '0');
-  const s = String(safe % 60).padStart(2, '0');
+  const h = String(Math.floor(safe / 3600)).padStart(2, "0");
+  const m = String(Math.floor((safe % 3600) / 60)).padStart(2, "0");
+  const s = String(safe % 60).padStart(2, "0");
   return `${h}:${m}:${s}`;
 }
 
 function formatCheckinWindow(total: number) {
   const safe = Math.max(0, total);
-  const m = String(Math.floor(safe / 60)).padStart(2, '0');
-  const s = String(safe % 60).padStart(2, '0');
+  const m = String(Math.floor(safe / 60)).padStart(2, "0");
+  const s = String(safe % 60).padStart(2, "0");
   return `${m}:${s}`;
 }
 
@@ -360,8 +200,7 @@ function generateRandomTriggerSeconds(secondsLeft: number, checkCount: number) {
     let candidate = 0;
     let attempts = 0;
     do {
-      candidate =
-        Math.floor(Math.random() * (maxVal - minVal + 1)) + minVal;
+      candidate = Math.floor(Math.random() * (maxVal - minVal + 1)) + minVal;
       attempts++;
     } while (
       attempts < 30 &&
@@ -382,41 +221,125 @@ export function App() {
     saveSession,
   } = useMonadFocus();
 
-  const [rooms, setRooms] = useState<Room[]>(INITIAL_ROOMS);
-  const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('All');
-  const [sortBy, setSortBy] = useState<'ending' | 'pool' | 'newest'>('ending');
+  const [rooms, setRooms] = useState<Room[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    let requestId = 0;
+
+    const fetchRooms = async () => {
+      const currentRequest = ++requestId;
+
+      const { data, error } = await supabase
+        .from("rooms")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (cancelled || currentRequest !== requestId) return;
+
+      if (error) {
+        console.error("Odalar alınamadı:", error);
+        return;
+      }
+
+      if (data) {
+        setRooms((previousRooms) =>
+          data.map((room): Room => {
+            const previous = previousRooms.find((r) => r.id === room.id);
+
+            const secondsLeft = previous?.secondsLeft ?? room.total_seconds;
+
+            return {
+              id: room.id,
+              title: room.title,
+              category: room.category,
+              badge: room.badge,
+              verificationLabel: room.verification_label,
+              durationText: room.duration_text,
+              hostAddress: room.host_address,
+              description: room.description,
+              totalSeconds: room.total_seconds,
+              secondsLeft,
+              timeLeft: formatSeconds(secondsLeft),
+              progress: previous?.progress ?? 0,
+              entryMon: Number(room.entry_mon),
+              entryUsd: Number(room.entry_usd),
+              poolUsd: Number(room.pool_usd),
+              focusersCount: room.focusers_count,
+              maxFocusers: room.max_focusers,
+              spotsLeft: null,
+              extraUsers: 0,
+              createdAt: new Date(room.created_at).getTime(),
+            };
+          }),
+        );
+      }
+    };
+
+    void fetchRooms();
+
+    const channel = supabase
+      .channel("rooms-live")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "rooms",
+        },
+        () => void fetchRooms(),
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          void fetchRooms();
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, []);
+  const [search, setSearch] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("All");
+  const [sortBy, setSortBy] = useState<"ending" | "pool" | "newest">("ending");
 
   const [balanceMon, setBalanceMon] = useState(250);
   const [transactions, setTransactions] = useState<TxItem[]>(INITIAL_TXS);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
-  const [walletTab, setWalletTab] = useState<'deposit' | 'withdraw'>('deposit');
+  const [walletTab, setWalletTab] = useState<"deposit" | "withdraw">("deposit");
   const [walletAmount, setWalletAmount] = useState<number>(100);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const [activeRoomId, setActiveRoomId] = useState<number | null>(null);
-  const [participants, setParticipants] = useState<Participant[]>(DEFAULT_PARTICIPANTS);
+  const [participants, setParticipants] =
+    useState<Participant[]>(DEFAULT_PARTICIPANTS);
   const [checksDone, setChecksDone] = useState(0);
   const [requiredChecks, setRequiredChecks] = useState(4);
   const [missedChecks, setMissedChecks] = useState(0);
   const [scheduledTriggers, setScheduledTriggers] = useState<number[]>([]);
   const [isCheckinPromptOpen, setIsCheckinPromptOpen] = useState(false);
-  const [checkinWindowSec, setCheckinWindowSec] = useState(CHECKIN_PROMPT_DURATION_SEC);
+  const [checkinWindowSec, setCheckinWindowSec] = useState(
+    CHECKIN_PROMPT_DURATION_SEC,
+  );
   const [userForfeited, setUserForfeited] = useState(false);
   const [inviteCopied, setInviteCopied] = useState(false);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [roomName, setRoomName] = useState('');
-  const [roomCategory, setRoomCategory] = useState('Coding');
+  const [roomName, setRoomName] = useState("");
+  const [roomCategory, setRoomCategory] = useState("Coding");
   const [durationMin, setDurationMin] = useState<30 | 60 | 180>(60);
   const [stakeMon, setStakeMon] = useState<number>(10);
-  const [verification, setVerification] = useState<'checkin' | 'peer'>('checkin');
+  const [verification, setVerification] = useState<"checkin" | "peer">(
+    "checkin",
+  );
 
-  const displayAddress = account ? formatShortAddress(account) : '0x7A3f...0A4d';
+  const displayAddress = account
+    ? formatShortAddress(account)
+    : "0x7A3f...0A4d";
 
   const activeRoom = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) ?? null,
-    [rooms, activeRoomId]
+    [rooms, activeRoomId],
   );
 
   useEffect(() => {
@@ -429,13 +352,15 @@ export function App() {
           const nextSec = Math.max(0, r.secondsLeft - 1);
           const nextProg = Math.min(
             100,
-            Math.round(((r.totalSeconds - nextSec) / r.totalSeconds) * 100)
+            Math.round(((r.totalSeconds - nextSec) / r.totalSeconds) * 100),
           );
 
           if (!userForfeited && !isCheckinPromptOpen) {
             const hitTrigger = scheduledTriggers.find((t) => nextSec <= t);
             if (hitTrigger !== undefined) {
-              setScheduledTriggers((curr) => curr.filter((t) => t !== hitTrigger));
+              setScheduledTriggers((curr) =>
+                curr.filter((t) => t !== hitTrigger),
+              );
               setIsCheckinPromptOpen(true);
               setCheckinWindowSec(CHECKIN_PROMPT_DURATION_SEC);
             }
@@ -447,7 +372,7 @@ export function App() {
             timeLeft: formatSeconds(nextSec),
             progress: nextProg,
           };
-        })
+        }),
       );
 
       if (userForfeited) return;
@@ -461,7 +386,9 @@ export function App() {
             if (nextMissed >= 2) {
               setUserForfeited(true);
               setParticipants((prev) =>
-                prev.map((p) => (p.id === 'you' ? { ...p, status: 'Forfeited' } : p))
+                prev.map((p) =>
+                  p.id === "you" ? { ...p, status: "Forfeited" } : p,
+                ),
               );
             }
             return nextMissed;
@@ -475,15 +402,15 @@ export function App() {
   }, [activeRoomId, isCheckinPromptOpen, scheduledTriggers, userForfeited]);
 
   const scrollToRooms = () => {
-    const el = document.getElementById('live-rooms');
-    if (el) el.scrollIntoView({ behavior: 'smooth' });
+    const el = document.getElementById("live-rooms");
+    if (el) el.scrollIntoView({ behavior: "smooth" });
   };
 
   const filteredRooms = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = rooms.filter((room) => {
       const matchesCat =
-        selectedCategory === 'All' || room.category === selectedCategory;
+        selectedCategory === "All" || room.category === selectedCategory;
       const matchesSearch =
         !q ||
         room.title.toLowerCase().includes(q) ||
@@ -492,8 +419,10 @@ export function App() {
       return matchesCat && matchesSearch;
     });
 
-    if (sortBy === 'pool') return [...list].sort((a, b) => b.poolUsd - a.poolUsd);
-    if (sortBy === 'newest') return [...list].sort((a, b) => b.createdAt - a.createdAt);
+    if (sortBy === "pool")
+      return [...list].sort((a, b) => b.poolUsd - a.poolUsd);
+    if (sortBy === "newest")
+      return [...list].sort((a, b) => b.createdAt - a.createdAt);
     return [...list].sort((a, b) => a.secondsLeft - b.secondsLeft);
   }, [rooms, selectedCategory, search, sortBy]);
 
@@ -501,13 +430,13 @@ export function App() {
     const amt = Math.max(0, Math.floor(walletAmount));
     if (amt <= 0) return;
 
-    if (walletTab === 'deposit') {
+    if (walletTab === "deposit") {
       setBalanceMon((prev) => prev + amt);
       setTransactions((prev) => [
         {
           id: `tx-${Date.now()}`,
-          type: 'deposit',
-          title: 'Deposit completed',
+          type: "deposit",
+          title: "Deposit completed",
           meta: `Monad Testnet · ${displayAddress} · just now`,
           amountText: `+${amt} MON`,
           positive: true,
@@ -520,8 +449,8 @@ export function App() {
       setTransactions((prev) => [
         {
           id: `tx-${Date.now()}`,
-          type: 'withdraw',
-          title: 'Withdrawal sent',
+          type: "withdraw",
+          title: "Withdrawal sent",
           meta: `Settled to ${displayAddress} · just now`,
           amountText: `-${amt} MON`,
           positive: false,
@@ -534,7 +463,10 @@ export function App() {
 
   const handleJoinStake = (room: Room) => {
     const checksNeeded = getRequiredChecksForDuration(room.totalSeconds);
-    const triggers = generateRandomTriggerSeconds(room.secondsLeft, checksNeeded);
+    const triggers = generateRandomTriggerSeconds(
+      room.secondsLeft,
+      checksNeeded,
+    );
 
     setRooms((prev) =>
       prev.map((r) => {
@@ -547,15 +479,15 @@ export function App() {
           poolUsd: r.poolUsd + r.entryUsd,
           spotsLeft: left > 0 && left <= 3 ? `${left} SPOTS` : r.spotsLeft,
         };
-      })
+      }),
     );
 
     setBalanceMon((prev) => Math.max(0, prev - room.entryMon));
     setTransactions((prev) => [
       {
         id: `tx-${Date.now()}`,
-        type: 'stake',
-        title: 'Stake joined',
+        type: "stake",
+        title: "Stake joined",
         meta: `${room.title} · just now`,
         amountText: `-${room.entryMon} MON`,
         positive: false,
@@ -565,12 +497,12 @@ export function App() {
 
     setParticipants([
       {
-        id: 'you',
-        name: `You (${account ? account.slice(0, 6) : '0x7A3f'})`,
-        initials: 'YO',
+        id: "you",
+        name: `You (${account ? account.slice(0, 6) : "0x7A3f"})`,
+        initials: "YO",
         streak: 3,
-        status: 'Active',
-        color: '#a3e635',
+        status: "Active",
+        color: "#a3e635",
       },
       ...DEFAULT_PARTICIPANTS,
     ]);
@@ -582,7 +514,7 @@ export function App() {
     setCheckinWindowSec(CHECKIN_PROMPT_DURATION_SEC);
     setUserForfeited(false);
     setActiveRoomId(room.id);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleForfeitLeave = () => {
@@ -590,18 +522,18 @@ export function App() {
     setUserForfeited(true);
     setIsCheckinPromptOpen(false);
     setParticipants((prev) =>
-      prev.map((p) => (p.id === 'you' ? { ...p, status: 'Forfeited' } : p))
+      prev.map((p) => (p.id === "you" ? { ...p, status: "Forfeited" } : p)),
     );
     setRooms((prev) =>
       prev.map((r) =>
         r.id === activeRoom.id
           ? { ...r, focusersCount: Math.max(0, r.focusersCount - 1) }
-          : r
-      )
+          : r,
+      ),
     );
   };
 
-  const handleCreateRoom = (e: React.FormEvent) => {
+  const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     const title = roomName.trim() || `${roomCategory} Focus Sprint`;
     const entryUsd = Math.max(1, Math.round(stakeMon * 0.4));
@@ -611,15 +543,21 @@ export function App() {
       id: Date.now(),
       category: roomCategory,
       badge: roomCategory.toUpperCase(),
-      verificationLabel: verification === 'checkin' ? 'CHECK-IN' : 'PEER VERIFIED',
-      durationText: durationMin === 30 ? '30 mins' : durationMin === 60 ? '1 hour' : '3 hours',
+      verificationLabel:
+        verification === "checkin" ? "CHECK-IN" : "PEER VERIFIED",
+      durationText:
+        durationMin === 30
+          ? "30 mins"
+          : durationMin === 60
+            ? "1 hour"
+            : "3 hours",
       hostAddress: displayAddress,
-      spotsLeft: 'NEW',
+      spotsLeft: "NEW",
       title,
       description:
-        verification === 'checkin'
-          ? 'Random check-in prompts enabled. Miss two intervals and your stake is forfeited.'
-          : 'Peer-verified session. Stay for the full block to split the pool.',
+        verification === "checkin"
+          ? "Random check-in prompts enabled. Miss two intervals and your stake is forfeited."
+          : "Peer-verified session. Stay for the full block to split the pool.",
       timeLeft: formatSeconds(totalSec),
       secondsLeft: totalSec,
       totalSeconds: totalSec,
@@ -633,11 +571,69 @@ export function App() {
       createdAt: Date.now(),
     };
 
-    setRooms((prev) => [newRoom, ...prev]);
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession();
+
+    if (sessionError) {
+      console.error(sessionError);
+      alert("Oturum kontrol edilemedi.");
+      return;
+    }
+
+    if (!sessionData.session) {
+      const { error: authError } = await supabase.auth.signInAnonymously();
+
+      if (authError) {
+        console.error(authError);
+        alert("Oturum açılamadı.");
+        return;
+      }
+    }
+
+    const { data: savedRoom, error } = await supabase
+      .from("rooms")
+      .insert({
+        title: newRoom.title,
+        category: newRoom.category,
+        badge: newRoom.badge,
+        verification_label: newRoom.verificationLabel,
+        duration_text: newRoom.durationText,
+        host_address: account || newRoom.hostAddress,
+        description: newRoom.description,
+        total_seconds: newRoom.totalSeconds,
+        entry_mon: newRoom.entryMon,
+        entry_usd: newRoom.entryUsd,
+        pool_usd: newRoom.poolUsd,
+        focusers_count: 1,
+        max_focusers: newRoom.maxFocusers,
+      })
+      .select()
+      .single();
+
+    if (error) {
+      console.error("Oda oluşturma hatası:", error);
+      alert(error.message);
+      return;
+    }
+
+    setRooms((prev) => {
+      if (prev.some((room) => room.id === savedRoom.id)) {
+        return prev;
+      }
+
+      return [
+        {
+          ...newRoom,
+          id: savedRoom.id,
+          createdAt: new Date(savedRoom.created_at).getTime(),
+        },
+        ...prev,
+      ];
+    });
     setBalanceMon((prev) => Math.max(0, prev - stakeMon));
-    setRoomName('');
-    setSelectedCategory('All');
-    setSortBy('newest');
+    setRoomName("");
+    setSelectedCategory("All");
+    setSortBy("newest");
     setIsCreateOpen(false);
     scrollToRooms();
   };
@@ -647,10 +643,14 @@ export function App() {
     await saveSession(minutesFocused);
   };
 
-  const activeParticipantsCount = participants.filter((p) => p.status === 'Active').length;
-  const forfeitedParticipantsCount = participants.filter((p) => p.status === 'Forfeited').length;
+  const activeParticipantsCount = participants.filter(
+    (p) => p.status === "Active",
+  ).length;
+  const forfeitedParticipantsCount = participants.filter(
+    (p) => p.status === "Forfeited",
+  ).length;
   const creditsAfterDeposit =
-    walletTab === 'deposit'
+    walletTab === "deposit"
       ? balanceMon + Math.max(0, Number(walletAmount) || 0)
       : Math.max(0, balanceMon - Math.max(0, Number(walletAmount) || 0));
 
@@ -664,7 +664,7 @@ export function App() {
       <header className="navbar">
         <div
           className="nav-left"
-          style={{ cursor: 'pointer' }}
+          style={{ cursor: "pointer" }}
           onClick={() => {
             setActiveRoomId(null);
             setIsMobileMenuOpen(false);
@@ -677,7 +677,7 @@ export function App() {
             </span>
             <span className="network-badge">
               MONAD TESTNET
-              {account ? ` · ${chainStats.xp} XP · ${chainStats.minutes}m` : ''}
+              {account ? ` · ${chainStats.xp} XP · ${chainStats.minutes}m` : ""}
             </span>
           </div>
         </div>
@@ -712,7 +712,7 @@ export function App() {
             className="plus-btn"
             title="Deposit / Withdraw Monad Credits"
             onClick={() => {
-              setWalletTab('deposit');
+              setWalletTab("deposit");
               setIsWalletOpen(true);
             }}
           >
@@ -725,7 +725,7 @@ export function App() {
             aria-label="Toggle menu"
             onClick={() => setIsMobileMenuOpen((o) => !o)}
           >
-            {isMobileMenuOpen ? '✕' : '☰'}
+            {isMobileMenuOpen ? "✕" : "☰"}
           </button>
 
           <button
@@ -738,7 +738,7 @@ export function App() {
             type="button"
             className="wallet-address desktop-only"
             onClick={connectWallet}
-            title={account ? 'Wallet connected' : 'Connect MetaMask'}
+            title={account ? "Wallet connected" : "Connect MetaMask"}
           >
             <span className="status-dot" />
             {displayAddress}
@@ -766,7 +766,7 @@ export function App() {
             className="drawer-balance-row"
             onClick={() => {
               setIsMobileMenuOpen(false);
-              setWalletTab('deposit');
+              setWalletTab("deposit");
               setIsWalletOpen(true);
             }}
           >
@@ -817,7 +817,7 @@ export function App() {
                 disabled={chainLoading || userForfeited}
                 onClick={() => handleSaveSessionToChain(activeRoom)}
               >
-                {chainLoading ? 'Saving...' : '⛓ Save to Monad'}
+                {chainLoading ? "Saving..." : "⛓ Save to Monad"}
               </button>
               <button
                 className="btn-secondary small-btn"
@@ -827,7 +827,7 @@ export function App() {
                   setTimeout(() => setInviteCopied(false), 1800);
                 }}
               >
-                {inviteCopied ? '✓ Copied' : '🔗 Invite'}
+                {inviteCopied ? "✓ Copied" : "🔗 Invite"}
               </button>
               <button
                 type="button"
@@ -875,7 +875,10 @@ export function App() {
                       strokeLinecap="round"
                       strokeDasharray={2 * Math.PI * 112}
                       strokeDashoffset={
-                        2 * Math.PI * 112 * (1 - Math.max(0.08, activeRoom.progress / 100))
+                        2 *
+                        Math.PI *
+                        112 *
+                        (1 - Math.max(0.08, activeRoom.progress / 100))
                       }
                       transform="rotate(-90 130 130)"
                     />
@@ -909,8 +912,11 @@ export function App() {
                 <div className="info-box">
                   <span>SEATS LEFT</span>
                   <strong>
-                    {Math.max(0, activeRoom.maxFocusers - activeRoom.focusersCount)} of{' '}
-                    {activeRoom.maxFocusers}
+                    {Math.max(
+                      0,
+                      activeRoom.maxFocusers - activeRoom.focusersCount,
+                    )}{" "}
+                    of {activeRoom.maxFocusers}
                   </strong>
                 </div>
               </div>
@@ -923,11 +929,12 @@ export function App() {
                     <span className="pool-eyebrow">LIVE PRIZE POOL</span>
                     <div className="pool-amount">${activeRoom.poolUsd}</div>
                     <span className="pool-sub">
-                      Potential reward per winner:{' '}
+                      Potential reward per winner:{" "}
                       <strong>
                         $
                         {(
-                          activeRoom.poolUsd / Math.max(1, activeParticipantsCount)
+                          activeRoom.poolUsd /
+                          Math.max(1, activeParticipantsCount)
                         ).toFixed(2)}
                       </strong>
                     </span>
@@ -947,7 +954,8 @@ export function App() {
                     style={{
                       width: `${Math.min(
                         100,
-                        (activeParticipantsCount / activeRoom.maxFocusers) * 100
+                        (activeParticipantsCount / activeRoom.maxFocusers) *
+                          100,
                       )}%`,
                     }}
                   />
@@ -959,8 +967,8 @@ export function App() {
                   <div>
                     <h3>Participants</h3>
                     <span>
-                      {activeParticipantsCount} active · {forfeitedParticipantsCount}{' '}
-                      forfeited
+                      {activeParticipantsCount} active ·{" "}
+                      {forfeitedParticipantsCount} forfeited
                     </span>
                   </div>
                   <span className="participants-icon">👥</span>
@@ -983,7 +991,7 @@ export function App() {
                       </div>
                       <span
                         className={`p-status ${
-                          p.status === 'Active' ? 'active' : 'forfeited'
+                          p.status === "Active" ? "active" : "forfeited"
                         }`}
                       >
                         {p.status}
@@ -1000,15 +1008,18 @@ export function App() {
               <div className="forfeit-card">
                 <h3>⊗ Forfeit / leave early</h3>
                 <p>
-                  Leaving before the timer ends forfeits your {activeRoom.entryMon} MON
-                  stake. It is split among everyone who stays.
+                  Leaving before the timer ends forfeits your{" "}
+                  {activeRoom.entryMon} MON stake. It is split among everyone
+                  who stays.
                 </p>
                 <button
                   className="forfeit-btn"
                   disabled={userForfeited}
                   onClick={handleForfeitLeave}
                 >
-                  {userForfeited ? 'Stake forfeited & left room' : 'Forfeit and leave room'}
+                  {userForfeited
+                    ? "Stake forfeited & left room"
+                    : "Forfeit and leave room"}
                 </button>
               </div>
             </div>
@@ -1029,9 +1040,9 @@ export function App() {
             </h1>
 
             <p className="hero-subtitle">
-              Join timed focus rooms for study, coding, fitness, music or any custom
-              hobby. Put a little MON on the line, prove you showed up, and split
-              the prize pool with everyone who stayed in the zone.
+              Join timed focus rooms for study, coding, fitness, music or any
+              custom hobby. Put a little MON on the line, prove you showed up,
+              and split the prize pool with everyone who stayed in the zone.
             </p>
 
             <div className="hero-actions">
@@ -1058,10 +1069,10 @@ export function App() {
                 <div className="stat-icon icon-purple">👥</div>
                 <div className="stat-content">
                   <span className="stat-value">
-                    {account ? `${chainStats.xp} XP` : '1,284'}
+                    {account ? `${chainStats.xp} XP` : "1,284"}
                   </span>
                   <span className="stat-label">
-                    {account ? 'On-chain XP' : 'Focusers online'}
+                    {account ? "On-chain XP" : "Focusers online"}
                   </span>
                 </div>
               </div>
@@ -1069,10 +1080,10 @@ export function App() {
                 <div className="stat-icon icon-neutral">◷</div>
                 <div className="stat-content">
                   <span className="stat-value">
-                    {account ? `${chainStats.minutes}m` : '9,412'}
+                    {account ? `${chainStats.minutes}m` : "9,412"}
                   </span>
                   <span className="stat-label">
-                    {account ? 'On-chain minutes' : 'Hours staked today'}
+                    {account ? "On-chain minutes" : "Hours staked today"}
                   </span>
                 </div>
               </div>
@@ -1092,7 +1103,7 @@ export function App() {
                   className="sort-select"
                   value={sortBy}
                   onChange={(e) =>
-                    setSortBy(e.target.value as 'ending' | 'pool' | 'newest')
+                    setSortBy(e.target.value as "ending" | "pool" | "newest")
                   }
                 >
                   <option value="ending">Ending soon</option>
@@ -1111,14 +1122,14 @@ export function App() {
             <div className="category-pills">
               {CATEGORIES.map((cat) => {
                 const count =
-                  cat.id === 'All'
+                  cat.id === "All"
                     ? rooms.length
                     : rooms.filter((r) => r.category === cat.id).length;
                 const active = selectedCategory === cat.id;
                 return (
                   <button
                     key={cat.id}
-                    className={`cat-pill ${active ? 'active' : ''}`}
+                    className={`cat-pill ${active ? "active" : ""}`}
                     onClick={() => setSelectedCategory(cat.id)}
                   >
                     <span>{cat.label}</span>
@@ -1136,7 +1147,9 @@ export function App() {
                     <div className="room-badges">
                       <span className="room-badge">{room.badge}</span>
                       {room.spotsLeft && (
-                        <span className="room-badge spots">{room.spotsLeft}</span>
+                        <span className="room-badge spots">
+                          {room.spotsLeft}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -1170,7 +1183,9 @@ export function App() {
                     </div>
                     <div>
                       <span className="metric-label">POOL</span>
-                      <span className="metric-value green">${room.poolUsd}</span>
+                      <span className="metric-value green">
+                        ${room.poolUsd}
+                      </span>
                       <span className="metric-sub">winners split</span>
                     </div>
                     <div>
@@ -1195,8 +1210,8 @@ export function App() {
                       disabled={room.focusersCount >= room.maxFocusers}
                     >
                       {room.focusersCount >= room.maxFocusers
-                        ? 'Full'
-                        : 'Join & Stake →'}
+                        ? "Full"
+                        : "Join & Stake →"}
                     </button>
                   </div>
                 </div>
@@ -1213,8 +1228,9 @@ export function App() {
                 </h2>
               </div>
               <p className="how-side-text">
-                Traditional focus apps reward you with confetti. StakeFocus rewards
-                you with the pooled stakes of everyone who gave up early.
+                Traditional focus apps reward you with confetti. StakeFocus
+                rewards you with the pooled stakes of everyone who gave up
+                early.
               </p>
             </div>
 
@@ -1224,8 +1240,9 @@ export function App() {
                 <div className="how-icon">🔒</div>
                 <h3>Pick a room, lock a stake</h3>
                 <p>
-                  Choose a category or invent your own hobby. Your entry stake is
-                  escrowed the moment you join, so everyone has skin in the game.
+                  Choose a category or invent your own hobby. Your entry stake
+                  is escrowed the moment you join, so everyone has skin in the
+                  game.
                 </p>
               </div>
               <div className="how-card">
@@ -1233,8 +1250,8 @@ export function App() {
                 <div className="how-icon">📍</div>
                 <h3>Show proof of presence</h3>
                 <p>
-                  Check in when prompted, or get peer-verified by the room. Stay for
-                  the full session and your stake stays safe.
+                  Check in when prompted, or get peer-verified by the room. Stay
+                  for the full session and your stake stays safe.
                 </p>
               </div>
               <div className="how-card">
@@ -1242,8 +1259,8 @@ export function App() {
                 <div className="how-icon">🏆</div>
                 <h3>Split the pool</h3>
                 <p>
-                  Everyone who finishes splits the stakes of everyone who left. No
-                  subscriptions, no streak guilt — just focus.
+                  Everyone who finishes splits the stakes of everyone who left.
+                  No subscriptions, no streak guilt — just focus.
                 </p>
               </div>
             </div>
@@ -1254,12 +1271,15 @@ export function App() {
               <div>
                 <h2>Your hobby deserves a deadline</h2>
                 <p>
-                  Whether it is guitar practice, a thesis chapter, or 60 pages of a
-                  novel — open a room, invite your people, and let the stake keep
-                  you honest.
+                  Whether it is guitar practice, a thesis chapter, or 60 pages
+                  of a novel — open a room, invite your people, and let the
+                  stake keep you honest.
                 </p>
               </div>
-              <button className="btn-lime" onClick={() => setIsCreateOpen(true)}>
+              <button
+                className="btn-lime"
+                onClick={() => setIsCreateOpen(true)}
+              >
                 ⚡ Start a focus room
               </button>
             </div>
@@ -1277,8 +1297,8 @@ export function App() {
               </span>
             </div>
             <p>
-              Timed focus sessions with real accountability. Stake a little, show up,
-              and split the pool with everyone who stays in flow.
+              Timed focus sessions with real accountability. Stake a little,
+              show up, and split the pool with everyone who stays in flow.
             </p>
             <span className="footer-online">
               <span className="status-dot" /> 1,284 focusers online right now
@@ -1342,13 +1362,17 @@ export function App() {
 
             <h3>Are you still focusing?</h3>
             <p>
-              <strong>{activeRoom.title}</strong> odasında varlığını onayla. Süre
-              dolmadan onaylamazsan check-in kaçırılmış sayılır (2 kaçırma = forfeit).
+              <strong>{activeRoom.title}</strong> odasında varlığını onayla.
+              Süre dolmadan onaylamazsan check-in kaçırılmış sayılır (2 kaçırma
+              = forfeit).
             </p>
 
             <div className="global-checkin-meta">
               <span>
-                Verified: <strong>{checksDone}/{requiredChecks}</strong>
+                Verified:{" "}
+                <strong>
+                  {checksDone}/{requiredChecks}
+                </strong>
               </span>
               {missedChecks > 0 && (
                 <span className="missed-tag">Missed: {missedChecks}/2</span>
@@ -1372,16 +1396,24 @@ export function App() {
 
       {isWalletOpen && (
         <div className="modal-backdrop" onClick={() => setIsWalletOpen(false)}>
-          <div className="modal-card wallet-modal" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-card wallet-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <div className="modal-title-row">
                 <div className="modal-icon">▣</div>
                 <div>
                   <h2>Wallet &amp; Credits</h2>
-                  <p>Top up MON to join focus rooms and keep your streak alive.</p>
+                  <p>
+                    Top up MON to join focus rooms and keep your streak alive.
+                  </p>
                 </div>
               </div>
-              <button className="modal-close" onClick={() => setIsWalletOpen(false)}>
+              <button
+                className="modal-close"
+                onClick={() => setIsWalletOpen(false)}
+              >
                 ✕
               </button>
             </div>
@@ -1406,15 +1438,15 @@ export function App() {
             <div className="wallet-tabs">
               <button
                 type="button"
-                className={`wallet-tab ${walletTab === 'deposit' ? 'active' : ''}`}
-                onClick={() => setWalletTab('deposit')}
+                className={`wallet-tab ${walletTab === "deposit" ? "active" : ""}`}
+                onClick={() => setWalletTab("deposit")}
               >
                 ↓ Deposit credits
               </button>
               <button
                 type="button"
-                className={`wallet-tab ${walletTab === 'withdraw' ? 'active' : ''}`}
-                onClick={() => setWalletTab('withdraw')}
+                className={`wallet-tab ${walletTab === "withdraw" ? "active" : ""}`}
+                onClick={() => setWalletTab("withdraw")}
               >
                 ↑ Withdraw
               </button>
@@ -1426,7 +1458,7 @@ export function App() {
                 <button
                   key={amt}
                   type="button"
-                  className={`quick-amt-btn ${walletAmount === amt ? 'active' : ''}`}
+                  className={`quick-amt-btn ${walletAmount === amt ? "active" : ""}`}
                   onClick={() => setWalletAmount(amt)}
                 >
                   +{amt} MON
@@ -1440,13 +1472,15 @@ export function App() {
                 type="number"
                 min={1}
                 value={walletAmount}
-                onChange={(e) => setWalletAmount(Math.max(0, Number(e.target.value) || 0))}
+                onChange={(e) =>
+                  setWalletAmount(Math.max(0, Number(e.target.value) || 0))
+                }
               />
               <span>MON</span>
             </div>
             <p className="wallet-hint">
-              You will receive ≈ ${(walletAmount * MON_TO_USD).toFixed(2)} in credits ·
-              gas sponsored by StakeFocus.
+              You will receive ≈ ${(walletAmount * MON_TO_USD).toFixed(2)} in
+              credits · gas sponsored by StakeFocus.
             </p>
 
             <div className="summary-card">
@@ -1474,20 +1508,20 @@ export function App() {
                   <div key={tx.id} className="tx-row">
                     <div className="tx-left">
                       <span className={`tx-icon ${tx.type}`}>
-                        {tx.type === 'reward'
-                          ? '🏆'
-                          : tx.type === 'deposit'
-                          ? '↓'
-                          : tx.type === 'withdraw'
-                          ? '↑'
-                          : '🔒'}
+                        {tx.type === "reward"
+                          ? "🏆"
+                          : tx.type === "deposit"
+                            ? "↓"
+                            : tx.type === "withdraw"
+                              ? "↑"
+                              : "🔒"}
                       </span>
                       <div>
                         <strong>{tx.title}</strong>
                         <span>{tx.meta}</span>
                       </div>
                     </div>
-                    <strong className={tx.positive ? 'tx-pos' : 'tx-neg'}>
+                    <strong className={tx.positive ? "tx-pos" : "tx-neg"}>
                       {tx.amountText}
                     </strong>
                   </div>
@@ -1496,8 +1530,8 @@ export function App() {
             </div>
 
             <div className="escrow-note">
-              🛡 Credits are held in a Monad escrow contract and return to your wallet after
-              each session.
+              🛡 Credits are held in a Monad escrow contract and return to your
+              wallet after each session.
             </div>
 
             <div className="modal-footer">
@@ -1513,11 +1547,13 @@ export function App() {
                 className="btn-primary modal-submit"
                 disabled={
                   walletAmount <= 0 ||
-                  (walletTab === 'withdraw' && walletAmount > balanceMon)
+                  (walletTab === "withdraw" && walletAmount > balanceMon)
                 }
                 onClick={handleWalletConfirm}
               >
-                {walletTab === 'deposit' ? 'Confirm Deposit' : 'Confirm Withdraw'}
+                {walletTab === "deposit"
+                  ? "Confirm Deposit"
+                  : "Confirm Withdraw"}
               </button>
             </div>
           </div>
@@ -1532,10 +1568,15 @@ export function App() {
                 <div className="modal-icon">⊕</div>
                 <div>
                   <h2>Create a focus room</h2>
-                  <p>Set the rules. Your stake is locked until the session ends.</p>
+                  <p>
+                    Set the rules. Your stake is locked until the session ends.
+                  </p>
                 </div>
               </div>
-              <button className="modal-close" onClick={() => setIsCreateOpen(false)}>
+              <button
+                className="modal-close"
+                onClick={() => setIsCreateOpen(false)}
+              >
                 ✕
               </button>
             </div>
@@ -1552,12 +1593,12 @@ export function App() {
 
               <label className="field-label">CATEGORY / HOBBY</label>
               <div className="modal-cats">
-                {CATEGORIES.filter((c) => c.id !== 'All').map((cat) => (
+                {CATEGORIES.filter((c) => c.id !== "All").map((cat) => (
                   <button
                     key={cat.id}
                     type="button"
                     className={`modal-cat-btn ${
-                      roomCategory === cat.id ? 'active' : ''
+                      roomCategory === cat.id ? "active" : ""
                     }`}
                     onClick={() => setRoomCategory(cat.id)}
                   >
@@ -1571,14 +1612,14 @@ export function App() {
                   <label className="field-label">DURATION</label>
                   <div className="segment-group">
                     {[
-                      { min: 30 as const, top: '30m', sub: 'Sprint' },
-                      { min: 60 as const, top: '1h', sub: 'Classic' },
-                      { min: 180 as const, top: '3h', sub: 'Deep work' },
+                      { min: 30 as const, top: "30m", sub: "Sprint" },
+                      { min: 60 as const, top: "1h", sub: "Classic" },
+                      { min: 180 as const, top: "3h", sub: "Deep work" },
                     ].map((d) => (
                       <button
                         key={d.min}
                         type="button"
-                        className={`segment-btn ${durationMin === d.min ? 'active' : ''}`}
+                        className={`segment-btn ${durationMin === d.min ? "active" : ""}`}
                         onClick={() => setDurationMin(d.min)}
                       >
                         <strong>{d.top}</strong>
@@ -1596,7 +1637,7 @@ export function App() {
                         <button
                           key={amt}
                           type="button"
-                          className={`stake-preset ${stakeMon === amt ? 'active' : ''}`}
+                          className={`stake-preset ${stakeMon === amt ? "active" : ""}`}
                           onClick={() => setStakeMon(amt)}
                         >
                           {amt}
@@ -1620,30 +1661,30 @@ export function App() {
               <div className="verify-grid">
                 <button
                   type="button"
-                  className={`verify-card ${verification === 'checkin' ? 'active' : ''}`}
-                  onClick={() => setVerification('checkin')}
+                  className={`verify-card ${verification === "checkin" ? "active" : ""}`}
+                  onClick={() => setVerification("checkin")}
                 >
                   <div className="verify-icon">⌖</div>
                   <div>
                     <strong>Check-in button</strong>
                     <p>
-                      Tap proof of presence at each interval. Miss two and your stake
-                      is forfeited.
+                      Tap proof of presence at each interval. Miss two and your
+                      stake is forfeited.
                     </p>
                   </div>
                 </button>
 
                 <button
                   type="button"
-                  className={`verify-card ${verification === 'peer' ? 'active' : ''}`}
-                  onClick={() => setVerification('peer')}
+                  className={`verify-card ${verification === "peer" ? "active" : ""}`}
+                  onClick={() => setVerification("peer")}
                 >
                   <div className="verify-icon">◉</div>
                   <div>
                     <strong>Peer verify</strong>
                     <p>
-                      Other participants confirm you are still working. Camera optional,
-                      trust required.
+                      Other participants confirm you are still working. Camera
+                      optional, trust required.
                     </p>
                   </div>
                 </button>
@@ -1652,7 +1693,8 @@ export function App() {
               <div className="reward-banner">
                 <span>◎ Potential reward per winner</span>
                 <strong>
-                  ≈ ${(stakeMon * 1.33).toFixed(2)} · {Math.round(stakeMon * 1.3)} MON
+                  ≈ ${(stakeMon * 1.33).toFixed(2)} ·{" "}
+                  {Math.round(stakeMon * 1.3)} MON
                 </strong>
               </div>
 
