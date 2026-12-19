@@ -58,108 +58,6 @@ type Room = {
   createdAt: number;
 };
 
-const INITIAL_TXS: TxItem[] = [
-  {
-    id: "t1",
-    type: "reward",
-    title: "Reward claimed",
-    meta: "Deep Work Sprint · 1st place · 34m ago",
-    amountText: "+40 MON",
-    positive: true,
-  },
-  {
-    id: "t2",
-    type: "stake",
-    title: "Stake joined",
-    meta: "Guitar Fretboard Drills · 1h · 1h ago",
-    amountText: "-5 MON",
-    positive: false,
-  },
-  {
-    id: "t3",
-    type: "deposit",
-    title: "Deposit completed",
-    meta: "Monad Testnet · 0x7A3f...0A4d · 5h ago",
-    amountText: "+250 MON",
-    positive: true,
-  },
-  {
-    id: "t4",
-    type: "stake",
-    title: "Stake joined",
-    meta: "Thesis Lock-In · 3h · 10h ago",
-    amountText: "-10 MON",
-    positive: false,
-  },
-  {
-    id: "t5",
-    type: "withdraw",
-    title: "Withdrawal sent",
-    meta: "Settled to 0x7A3f...0A4d · 1d ago",
-    amountText: "-75 MON",
-    positive: false,
-  },
-];
-
-const DEFAULT_PARTICIPANTS: Participant[] = [
-  {
-    id: "p1",
-    name: "Ava Chen",
-    initials: "AC",
-    streak: 14,
-    status: "Active",
-    color: "#8b5cf6",
-  },
-  {
-    id: "p2",
-    name: "Noor Haddad",
-    initials: "NH",
-    streak: 9,
-    status: "Active",
-    color: "#65a30d",
-  },
-  {
-    id: "p3",
-    name: "Liam Okafor",
-    initials: "LO",
-    streak: 22,
-    status: "Active",
-    color: "#2563eb",
-  },
-  {
-    id: "p4",
-    name: "Sofia Rossi",
-    initials: "SR",
-    streak: 7,
-    status: "Active",
-    color: "#db2777",
-  },
-  {
-    id: "p5",
-    name: "Mara Vogel",
-    initials: "MV",
-    streak: 11,
-    status: "Active",
-    color: "#0d9488",
-  },
-  {
-    id: "p6",
-    name: "Diego Alvarez",
-    initials: "DA",
-    streak: 5,
-    status: "Active",
-    color: "#d97706",
-  },
-  {
-    id: "p7",
-    name: "Hana Kim",
-    initials: "HK",
-    streak: 4,
-    status: "Forfeited",
-    color: "#4b5563",
-  },
-];
-
 function formatSeconds(total: number) {
   const safe = Math.max(0, total);
   const h = String(Math.floor(safe / 3600)).padStart(2, "0");
@@ -263,7 +161,6 @@ export function App() {
         setRooms((previousRooms) =>
           data.map((room: any): Room => {
             const previous = previousRooms.find((r) => r.id === room.id);
-
             const secondsLeft = previous?.secondsLeft ?? room.total_seconds;
 
             return {
@@ -322,8 +219,8 @@ export function App() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [sortBy, setSortBy] = useState<"ending" | "pool" | "newest">("ending");
 
-  const [balanceMon, setBalanceMon] = useState(250);
-  const [transactions, setTransactions] = useState<TxItem[]>(INITIAL_TXS);
+  const [balanceMon, setBalanceMon] = useState(0);
+  const [transactions, setTransactions] = useState<TxItem[]>([]);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletTab, setWalletTab] = useState<"deposit" | "withdraw">("deposit");
   const [walletAmount, setWalletAmount] = useState<number>(100);
@@ -338,8 +235,7 @@ export function App() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [activeRoomId, setActiveRoomId] = useState<number | null>(null);
-  const [participants, setParticipants] =
-    useState<Participant[]>(DEFAULT_PARTICIPANTS);
+  const [participants, setParticipants] = useState<Participant[]>([]);
   const [checksDone, setChecksDone] = useState(0);
   const [requiredChecks, setRequiredChecks] = useState(4);
   const [missedChecks, setMissedChecks] = useState(0);
@@ -363,37 +259,56 @@ export function App() {
   const activeAddress = account || demoAddress;
   const displayAddress = activeAddress
     ? formatShortAddress(activeAddress)
-    : "0x7A3f...0A4d";
+    : "0x0000...0000";
 
-  // MetaMask gerçek bakiyesini çekme
-  const fetchWalletBalance = async (address: string) => {
+  // Gerçek toplam ödül havuzu (Supabase odalarının toplamı)
+  const totalLivePrizePool = useMemo(
+    () => rooms.reduce((sum, r) => sum + (Number(r.poolUsd) || 0), 0),
+    [rooms],
+  );
+
+  // MetaMask gerçek bakiyesini çekme (rate limit korumalı)
+  const fetchWalletBalance = async (address?: string, retryCount = 0) => {
     const ethereum = (window as any).ethereum;
     if (!ethereum) return;
 
     try {
+      let targetAddress = address;
+
+      if (!targetAddress) {
+        const accounts: string[] = await ethereum.request({
+          method: "eth_accounts",
+        });
+        targetAddress = accounts?.[0];
+      }
+
+      if (!targetAddress) return;
+
       const hexBalance: string = await ethereum.request({
         method: "eth_getBalance",
-        params: [address, "latest"],
+        params: [targetAddress, "latest"],
       });
 
       const wei = BigInt(hexBalance);
       const mon = Number(wei) / 1e18;
       setBalanceMon(Number(mon.toFixed(4)));
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.code === -32005 && retryCount < 2) {
+        setTimeout(() => void fetchWalletBalance(address, retryCount + 1), 3000);
+        return;
+      }
       console.error("MetaMask bakiyesi alınamadı:", err);
     }
   };
 
   useEffect(() => {
-    if (!account) return;
-
-    void fetchWalletBalance(account);
+    void fetchWalletBalance(account ?? undefined);
 
     const ethereum = (window as any).ethereum;
     if (!ethereum?.on) return;
 
     const handleAccountsOrChainChanged = () => {
-      void fetchWalletBalance(account);
+      void fetchWalletBalance();
     };
 
     ethereum.on("accountsChanged", handleAccountsOrChainChanged);
@@ -404,6 +319,61 @@ export function App() {
       ethereum.removeListener?.("chainChanged", handleAccountsOrChainChanged);
     };
   }, [account]);
+
+  // Seçili odadaki gerçek katılımcıları Supabase room_participants tablosundan canlı çek
+  useEffect(() => {
+    if (!activeRoomId) {
+      setParticipants([]);
+      return;
+    }
+
+    let cancelled = false;
+
+    const fetchParticipants = async () => {
+      const { data, error } = await supabase
+        .from("room_participants")
+        .select("*")
+        .eq("room_id", activeRoomId)
+        .order("created_at", { ascending: true });
+
+      if (cancelled || error || !data) {
+        if (error) console.error("Katılımcılar alınamadı:", error);
+        return;
+      }
+
+      setParticipants(
+        data.map((p: any) => ({
+          id: p.user_address,
+          name: p.username ? `@${p.username}` : formatShortAddress(p.user_address),
+          initials: p.initials || getInitialsFromName(p.username || p.user_address),
+          streak: p.streak ?? 1,
+          status: p.status === "Forfeited" ? "Forfeited" : "Active",
+          color: p.color || "#8b5cf6",
+        })),
+      );
+    };
+
+    void fetchParticipants();
+
+    const channel = supabase
+      .channel(`participants-room-${activeRoomId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "room_participants",
+          filter: `room_id=eq.${activeRoomId}`,
+        },
+        () => void fetchParticipants(),
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      void supabase.removeChannel(channel);
+    };
+  }, [activeRoomId]);
 
   // Sayfa yenilendiğinde kayıtlı takma adı ve demo cüzdanı geri yükle
   useEffect(() => {
@@ -482,12 +452,7 @@ export function App() {
           setMissedChecks((m) => {
             const nextMissed = m + 1;
             if (nextMissed >= 2) {
-              setUserForfeited(true);
-              setParticipants((prev) =>
-                prev.map((p) =>
-                  p.id === "you" ? { ...p, status: "Forfeited" } : p,
-                ),
-              );
+              void handleForfeitLeave();
             }
             return nextMissed;
           });
@@ -607,25 +572,46 @@ export function App() {
     setIsWalletOpen(false);
   };
 
-  const handleJoinStake = (room: Room) => {
+  const handleJoinStake = async (room: Room) => {
+    const userAddress = (activeAddress || "anonymous").toLowerCase();
+    const initials = username ? getInitialsFromName(username) : "YO";
+
+    // 1. Katılımcıyı Supabase room_participants tablosuna ekle
+    const { error: joinError } = await supabase
+      .from("room_participants")
+      .upsert(
+        {
+          room_id: room.id,
+          user_address: userAddress,
+          username: username || null,
+          initials,
+          streak: 1,
+          status: "Active",
+          color: "#a3e635",
+        },
+        { onConflict: "room_id,user_address" },
+      );
+
+    if (joinError) {
+      console.error("Odaya katılım kaydedilemedi:", joinError);
+    }
+
+    // 2. Supabase'de odanın focusers_count ve pool_usd değerini güncelle
+    const nextCount = room.focusersCount + 1;
+    const nextPoolUsd = room.poolUsd + room.entryUsd;
+
+    await supabase
+      .from("rooms")
+      .update({
+        focusers_count: nextCount,
+        pool_usd: nextPoolUsd,
+      })
+      .eq("id", room.id);
+
     const checksNeeded = getRequiredChecksForDuration(room.totalSeconds);
     const triggers = generateRandomTriggerSeconds(
       room.secondsLeft,
       checksNeeded,
-    );
-
-    setRooms((prev) =>
-      prev.map((r) => {
-        if (r.id !== room.id || r.focusersCount >= r.maxFocusers) return r;
-        const nextCount = r.focusersCount + 1;
-        const left = r.maxFocusers - nextCount;
-        return {
-          ...r,
-          focusersCount: nextCount,
-          poolUsd: r.poolUsd + r.entryUsd,
-          spotsLeft: left > 0 && left <= 3 ? `${left} SPOTS` : r.spotsLeft,
-        };
-      }),
     );
 
     setBalanceMon((prev) => Math.max(0, prev - room.entryMon));
@@ -641,17 +627,6 @@ export function App() {
       ...prev.slice(0, 4),
     ]);
 
-    setParticipants([
-      {
-        id: "you",
-        name: username ? `@${username}` : `You (${displayAddress})`,
-        initials: username ? getInitialsFromName(username) : "YO",
-        streak: 3,
-        status: "Active",
-        color: "#a3e635",
-      },
-      ...DEFAULT_PARTICIPANTS,
-    ]);
     setChecksDone(0);
     setRequiredChecks(checksNeeded);
     setMissedChecks(0);
@@ -663,20 +638,23 @@ export function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleForfeitLeave = () => {
+  const handleForfeitLeave = async () => {
     if (!activeRoom || userForfeited) return;
+    const userAddress = (activeAddress || "anonymous").toLowerCase();
+
     setUserForfeited(true);
     setIsCheckinPromptOpen(false);
-    setParticipants((prev) =>
-      prev.map((p) => (p.id === "you" ? { ...p, status: "Forfeited" } : p)),
-    );
-    setRooms((prev) =>
-      prev.map((r) =>
-        r.id === activeRoom.id
-          ? { ...r, focusersCount: Math.max(0, r.focusersCount - 1) }
-          : r,
-      ),
-    );
+
+    await supabase
+      .from("room_participants")
+      .update({ status: "Forfeited" })
+      .eq("room_id", activeRoom.id)
+      .eq("user_address", userAddress);
+
+    await supabase
+      .from("rooms")
+      .update({ focusers_count: Math.max(0, activeRoom.focusersCount - 1) })
+      .eq("id", activeRoom.id);
   };
 
   const handleCreateRoom = async (e: React.FormEvent) => {
@@ -1138,29 +1116,35 @@ export function App() {
                 </div>
 
                 <div className="participants-list">
-                  {participants.map((p) => (
-                    <div key={p.id} className="participant-row">
-                      <div className="participant-left">
-                        <span
-                          className="p-avatar"
-                          style={{ backgroundColor: p.color }}
-                        >
-                          {p.initials}
-                        </span>
-                        <div>
-                          <strong>{p.name}</strong>
-                          <span>{p.streak} day streak</span>
-                        </div>
-                      </div>
-                      <span
-                        className={`p-status ${
-                          p.status === "Active" ? "active" : "forfeited"
-                        }`}
-                      >
-                        {p.status}
-                      </span>
+                  {participants.length === 0 ? (
+                    <div style={{ padding: "12px 0", opacity: 0.6, fontSize: "14px" }}>
+                      Henüz katılımcı yok.
                     </div>
-                  ))}
+                  ) : (
+                    participants.map((p) => (
+                      <div key={p.id} className="participant-row">
+                        <div className="participant-left">
+                          <span
+                            className="p-avatar"
+                            style={{ backgroundColor: p.color }}
+                          >
+                            {p.initials}
+                          </span>
+                          <div>
+                            <strong>{p.name}</strong>
+                            <span>{p.streak} day streak</span>
+                          </div>
+                        </div>
+                        <span
+                          className={`p-status ${
+                            p.status === "Active" ? "active" : "forfeited"
+                          }`}
+                        >
+                          {p.status}
+                        </span>
+                      </div>
+                    ))
+                  )}
                 </div>
 
                 <div className="pool-footnote">
@@ -1193,7 +1177,7 @@ export function App() {
           <main className="hero">
             <div className="season-badge">
               <span className="status-dot" />
-              SEASON 3 · 1,284 IN FLOW
+              {rooms.length} LIVE ROOMS
             </div>
 
             <h1 className="hero-title">
@@ -1224,7 +1208,7 @@ export function App() {
               <div className="stat-card">
                 <div className="stat-icon icon-green">◎</div>
                 <div className="stat-content">
-                  <span className="stat-value">$726</span>
+                  <span className="stat-value">${totalLivePrizePool}</span>
                   <span className="stat-label">Live prize pools</span>
                 </div>
               </div>
@@ -1232,22 +1216,18 @@ export function App() {
                 <div className="stat-icon icon-purple">👥</div>
                 <div className="stat-content">
                   <span className="stat-value">
-                    {account ? `${chainStats.xp} XP` : "1,284"}
+                    {account ? `${chainStats.xp} XP` : "0 XP"}
                   </span>
-                  <span className="stat-label">
-                    {account ? "On-chain XP" : "Focusers online"}
-                  </span>
+                  <span className="stat-label">On-chain XP</span>
                 </div>
               </div>
               <div className="stat-card">
                 <div className="stat-icon icon-neutral">◷</div>
                 <div className="stat-content">
                   <span className="stat-value">
-                    {account ? `${chainStats.minutes}m` : "9,412"}
+                    {account ? `${chainStats.minutes}m` : "0m"}
                   </span>
-                  <span className="stat-label">
-                    {account ? "On-chain minutes" : "Hours staked today"}
-                  </span>
+                  <span className="stat-label">On-chain minutes</span>
                 </div>
               </div>
             </section>
@@ -1362,10 +1342,9 @@ export function App() {
 
                   <div className="room-footer">
                     <div className="avatar-stack">
-                      <span className="avatar a1">A</span>
-                      <span className="avatar a2">B</span>
-                      <span className="avatar a3">C</span>
-                      <span className="extra-count">+{room.extraUsers}</span>
+                      <span className="avatar a1">
+                        {room.hostAddress.slice(0, 1).toUpperCase()}
+                      </span>
                     </div>
                     <button
                       className="btn-primary join-btn"
@@ -1464,7 +1443,7 @@ export function App() {
               show up, and split the pool with everyone who stays in flow.
             </p>
             <span className="footer-online">
-              <span className="status-dot" /> 1,284 focusers online right now
+              <span className="status-dot" /> {rooms.length} live rooms open
             </span>
           </div>
 
@@ -1668,28 +1647,34 @@ export function App() {
                 <span>Last 5</span>
               </div>
               <div className="tx-list">
-                {transactions.map((tx) => (
-                  <div key={tx.id} className="tx-row">
-                    <div className="tx-left">
-                      <span className={`tx-icon ${tx.type}`}>
-                        {tx.type === "reward"
-                          ? "🏆"
-                          : tx.type === "deposit"
-                            ? "↓"
-                            : tx.type === "withdraw"
-                              ? "↑"
-                              : "🔒"}
-                      </span>
-                      <div>
-                        <strong>{tx.title}</strong>
-                        <span>{tx.meta}</span>
-                      </div>
-                    </div>
-                    <strong className={tx.positive ? "tx-pos" : "tx-neg"}>
-                      {tx.amountText}
-                    </strong>
+                {transactions.length === 0 ? (
+                  <div style={{ padding: "8px 0", opacity: 0.6, fontSize: "13px" }}>
+                    Henüz işlem yok.
                   </div>
-                ))}
+                ) : (
+                  transactions.map((tx) => (
+                    <div key={tx.id} className="tx-row">
+                      <div className="tx-left">
+                        <span className={`tx-icon ${tx.type}`}>
+                          {tx.type === "reward"
+                            ? "🏆"
+                            : tx.type === "deposit"
+                              ? "↓"
+                              : tx.type === "withdraw"
+                                ? "↑"
+                                : "🔒"}
+                        </span>
+                        <div>
+                          <strong>{tx.title}</strong>
+                          <span>{tx.meta}</span>
+                        </div>
+                      </div>
+                      <strong className={tx.positive ? "tx-pos" : "tx-neg"}>
+                        {tx.amountText}
+                      </strong>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
