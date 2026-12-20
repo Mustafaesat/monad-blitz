@@ -1,4 +1,10 @@
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, {
+  useState,
+  useMemo,
+  useEffect,
+  useRef,
+  useCallback,
+} from "react";
 import "./App.css";
 import { useMonadFocus } from "./useMonadFocus";
 import { supabase } from "./supabase";
@@ -299,7 +305,7 @@ export function App() {
   );
 
   // MetaMask gerçek bakiyesini çekme (rate limit korumalı)
-  const fetchWalletBalance = async (address?: string, retryCount = 0) => {
+  const fetchWalletBalance = useCallback(async (address?: string, retryCount = 0) => {
     const ethereum = (window as any).ethereum;
     if (!ethereum) return;
 
@@ -333,7 +339,7 @@ export function App() {
       }
       console.error("MetaMask bakiyesi alınamadı:", err);
     }
-  };
+  }, []);
 
   useEffect(() => {
     void fetchWalletBalance(account ?? undefined);
@@ -355,7 +361,7 @@ export function App() {
       );
       ethereum.removeListener?.("chainChanged", handleAccountsOrChainChanged);
     };
-  }, [account]);
+  }, [account, fetchWalletBalance]);
 
   // Seçili odadaki katılımcıları Supabase Realtime Presence ile canlı tut.
   useEffect(() => {
